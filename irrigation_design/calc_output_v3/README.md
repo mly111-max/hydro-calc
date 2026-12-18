@@ -1,19 +1,21 @@
 # calc_output_v3 说明（王欣妍 灌区灌溉系统规划设计·组6）
 
 - 本目录为 v3 计算成果；v1 `calc_output/`、v2 `calc_output_v2/` 原样保留未动。
-- 文件：`calculation.json`（全部输入/中间量/结果）、`calculation_report.md`（开头含“v2→v3 修正说明”）、`chart_data.csv`（逐日灌水率主方案与 5 月 108.5 两套 + 修正后事件表）、`pending_questions.md`、`self_check.md`、`README.md`、脚本 `calc_irrigation.py` / `build_report.py` / `verify_calc.py` / `optimize_correction_v3.py`。
-- 复现：
+- 文件：`calculation.json`（全部输入/中间量/结果）、`calculation_report.md`（开头含“v2→v3 修正说明”）、`chart_data.csv`（逐日灌水率主方案与 5 月 108.5 两套 + 修正后事件表）、`pending_questions.md`、`self_check.md`、`README.md`、`design_input.json`（输入数据副本）、`water_calc/canal.py`（从 hydro-calc 仓库复制的渠道函数，零第三方依赖）、脚本 `calc_irrigation.py` / `build_report.py` / `verify_calc.py` / `optimize_correction_v3.py`。
+- 复现（在本目录执行；`calc_irrigation.py` 默认读取同目录 `design_input.json` 并导入同目录 `water_calc/canal.py`，也可用环境变量 `HYDRO_CALC_ROOT` 指向 hydro-calc 仓库根目录）：
 
 ```bash
-python3 calc_irrigation.py      # 生成 calculation.json 与 chart_data.csv
-python3 build_report.py         # 生成 calculation_report.md / pending_questions.md / README.md
-python3 verify_calc.py          # 独立复算并生成 self_check.md
+python3 calc_irrigation.py      # 生成 calculation.json 与 chart_data.csv（需 design_input.json + water_calc/canal.py，或 HYDRO_CALC_ROOT）
+python3 build_report.py         # 生成 calculation_report.md / pending_questions.md / README.md（可选读取 ../calc_output_v2/calculation.json 作对照）
+python3 verify_calc.py          # 53 项程序一致性检查并生成 self_check.md（只读 JSON/CSV，不依赖 water_calc）
 python3 optimize_correction_v3.py  # 复核修正方案约束与“仅前移”试算证据
 ```
 
+- 自检定位：`verify_calc.py` 的 53 项为**程序一致性检查**，仅验证报告/CSV 与 `calculation.json` 内部一致，**不能替代原始资料与量纲核验**（任务书原件、教材原表、截图仍需人工核对）。
+
 ## 可交性判断（B2）
 
-- **可交（计算部分/中间稿）**：输入核对、早稻与棉花制度、中稻/晚稻制度、灌水率修正与 q设=0.571、三支/斗/农/支流量与 η 链、四支渠首流量（暂按同三支斗农布置）、斗农渠断面（暂定比降）、轻砂壤土对照、η干 假设、5 月 108.5 敏感性。
+- **可交（计算部分/中间稿）**：输入核对、早稻与棉花制度、中稻/晚稻制度、灌水率修正与 q设=0.571、三支/斗/农/支流量与 η 链、四支渠首流量（暂按相同斗农渠条数和轮灌编组、各支按自身面积折算）、斗农渠断面（暂定比降）、轻砂壤土对照、η干 假设、5 月 108.5 敏感性。
 - **必须老师补（缺项）**：图4-51/干渠分段与断面/η干 实测、1:25000 布置图、取水建筑物设计标准与尺寸、典型支渠首段或支沟纵横断面、定线比降与地面线、土方量、第6章。
 - **结论**：计算部分可交；完整课设成果不可交（6 项设计内容缺 3 项、4 张图纸缺 3 张）。详见 `calculation_report.md` §10。
 
@@ -40,7 +42,7 @@ python3 optimize_correction_v3.py  # 复核修正方案约束与“仅前移”�
 | 6 | 表6-2 修正表（改期/改 T/改定额） | 报告 §7.1 | 31 次中 27 次有改动，可只抄改动行 |
 | 7 | 表6-3 设计灌水率累积表 | 报告 §7.4 | 必须含第 26—32 连续秩次 |
 | 8 | 表6-4 约束校核表（13 项） | 报告 §7.3 | 含任务书 T 区间一栏 |
-| 9 | 表7-1 三支逐级链、表7-2 四支渠首流量 | 报告 §8.2/§8.3 | 表7-2 表题必须写“暂按与三支相同斗农布置（待确认）” |
+| 9 | 表7-1 三支逐级链、表7-2 四支渠首流量 | 报告 §8.2/§8.3 | 表7-2 表题必须写“暂按相同斗农渠条数和轮灌编组、各支按自身面积折算（待确认）” |
 | 10 | 轻砂壤土对照表、η干 假设表 | 报告 §8.4/§8.5 | 只作对照，不替换主表 |
 | 11 | 表8 斗农渠断面表、比降敏感性表 | 报告 §9.2/§9.3 | 标明 i=1/3000 暂定 |
 | 12 | 表A-3 参数敏感性、表B 5 月 108.5 | 报告附录 A/B | A-3 结论限定 h0/θ̄/α |
@@ -55,7 +57,7 @@ python3 optimize_correction_v3.py  # 复核修正方案约束与“仅前移”�
 
 ### 4. 建议誊清顺序
 
-1. 等老师确认参数/图4-51 → 冻结数值 → 重跑 `calc_irrigation.py`、`build_report.py`、`verify_calc.py`，确认 `self_check.md` 全 PASS；
+1. 等老师确认参数/图4-51 → 冻结数值 → 重跑 `calc_irrigation.py`、`build_report.py`、`verify_calc.py`，确认 `self_check.md` 的 53 项程序一致性检查全部 PASS（不替代原始资料与量纲核验）；
 2. 打印 `calculation_report.md` 与 `chart_data.csv` 作为底稿；
 3. 先画图（HB 铅笔，图纸(2) 先画；图纸(1)(3)(4) 等条件）；
 4. 再抄表格（中性笔），按上表 1—12 顺序，表号与正文引用一致；

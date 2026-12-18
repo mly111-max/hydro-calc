@@ -1,6 +1,10 @@
-# 王欣妍 灌区灌溉规划设计（组6）v3 独立复算自检表
+# 王欣妍 灌区灌溉规划设计（组6）v3 计算程序一致性检查表（53 项）
 
-数据源：`calculation.json`；复算脚本：`verify_calc.py`（从 JSON 读取输入与结果，不手写数字、不 import 计算脚本）。
+数据源：`calculation.json`；检查脚本：`verify_calc.py`（从 JSON 读取输入与结果，不手写数字、不 import 计算脚本）。
+
+本表为**程序一致性检查**：仅验证报告/图表与 `calculation.json` 的内部一致性，**不能替代原始资料与量纲核验**（任务书原件、教材原表、截图等仍需人工核对）。
+
+复现：在本目录执行 `python3 calc_irrigation.py`（需 `design_input.json` 与 `water_calc/canal.py`，或用 `HYDRO_CALC_ROOT` 指向 hydro-calc 仓库）→ `python3 build_report.py` → `python3 verify_calc.py`；本检查脚本只读 `calculation.json` 与 `chart_data.csv`，可单独运行。
 
 | 检查项 | 结果 | 说明 |
 |---|---|---|
@@ -58,7 +62,7 @@
 | 比降敏感性 i=1/2000、1/3000、1/5000 复算一致 | PASS | 斗渠 h=0.73/0.81/0.92 m；农渠 h=0.40/0.45/0.51 m |
 | chart_data.csv 逐日序列（主/108.5）与 JSON 一致 | PASS | 214 行 |
 
-**总检查项：53，通过 53，失败 0。**
+**总检查项：53，通过 53，失败 0（程序一致性检查；不能替代原始资料与量纲核验）。**
 
 关键中间量：
 - 早稻主口径 h0=10：4 次 / 141.6616 m³/亩；对照口径 5 次 / 164.1269 m³/亩。

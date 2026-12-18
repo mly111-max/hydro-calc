@@ -1,4 +1,5 @@
-"""v3 独立复算自检：从 calculation.json 读取输入与结果，不 import calc_irrigation.py。
+"""v3 程序一致性检查：从 calculation.json 读取输入与结果，不 import calc_irrigation.py。
+仅验证 JSON/报告/CSV 的内部一致性，不能替代原始资料与量纲核验。
 
 用法：python3 verify_calc.py [calculation.json]
 输出：同目录 self_check.md；全部通过返回码 0，否则 1。
@@ -569,12 +570,14 @@ else:
 
 # ============ 输出 ============
 n_pass = sum(1 for _, ok, _ in checks if ok)
-lines = ["# 王欣妍 灌区灌溉规划设计（组6）v3 独立复算自检表", "",
-         f"数据源：`calculation.json`；复算脚本：`verify_calc.py`（从 JSON 读取输入与结果，不手写数字、不 import 计算脚本）。", "",
+lines = ["# 王欣妍 灌区灌溉规划设计（组6）v3 计算程序一致性检查表（53 项）", "",
+         f"数据源：`calculation.json`；检查脚本：`verify_calc.py`（从 JSON 读取输入与结果，不手写数字、不 import 计算脚本）。", "",
+         "本表为**程序一致性检查**：仅验证报告/图表与 `calculation.json` 的内部一致性，**不能替代原始资料与量纲核验**（任务书原件、教材原表、截图等仍需人工核对）。", "",
+         "复现：在本目录执行 `python3 calc_irrigation.py`（需 `design_input.json` 与 `water_calc/canal.py`，或用 `HYDRO_CALC_ROOT` 指向 hydro-calc 仓库）→ `python3 build_report.py` → `python3 verify_calc.py`；本检查脚本只读 `calculation.json` 与 `chart_data.csv`，可单独运行。", "",
          "| 检查项 | 结果 | 说明 |", "|---|---|---|"]
 for name, ok, detail in checks:
     lines.append(f"| {name} | {'PASS' if ok else 'FAIL'} | {detail} |")
-lines += ["", f"**总检查项：{len(checks)}，通过 {n_pass}，失败 {len(checks) - n_pass}。**", "",
+lines += ["", f"**总检查项：{len(checks)}，通过 {n_pass}，失败 {len(checks) - n_pass}（程序一致性检查；不能替代原始资料与量纲核验）。**", "",
           "关键中间量：",
           f"- 早稻主口径 h0=10：{E['variants']['h0_10']['n_events']} 次 / {E['variants']['h0_10']['total_quota_m3mu']:.4f} m³/亩；对照口径 {E['comparison_forced_drainage']['h0_10']['n_events']} 次 / {E['comparison_forced_drainage']['h0_10']['total_quota_m3mu']:.4f} m³/亩。",
           f"- 早稻 5 月 108.5：主口径 {E['may108']['variants']['h0_10']['n_events']} 次 / {E['may108']['variants']['h0_10']['total_quota_m3mu']:.4f}；对照口径 {E['may108']['comparison_forced_drainage']['h0_10']['n_events']} 次 / {E['may108']['comparison_forced_drainage']['h0_10']['total_quota_m3mu']:.4f} m³/亩。",

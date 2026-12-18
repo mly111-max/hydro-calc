@@ -14,6 +14,11 @@
   B2  干渠/取水建筑物/1:25000 布置/土方/第6章 不编造，单列“可交性判断”
 
 用法：python3 calc_irrigation.py [design_input.json] [输出目录]
+
+复现说明：
+  - 默认读取同目录 design_input.json，并复用同目录 water_calc/canal.py（已从 hydro-calc 仓库复制，零第三方依赖）；
+  - 也可用环境变量 HYDRO_CALC_ROOT 指向 hydro-calc 仓库根目录（含 water_calc/canal.py）；
+  - verify_calc.py 只读 calculation.json 与 chart_data.csv，不依赖 water_calc。
 """
 import calendar
 import csv
@@ -24,8 +29,9 @@ import sys
 from datetime import date, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# 复用 hydro-calc 仓库 water_calc/canal.py（零第三方依赖）
-for _cand in [os.environ.get("HYDRO_CALC_ROOT"), os.path.abspath(os.path.join(HERE, "..", "..")),
+# 复用 hydro-calc 仓库 water_calc/canal.py（零第三方依赖）；优先用本目录随附副本
+for _cand in [os.environ.get("HYDRO_CALC_ROOT"), HERE,
+              os.path.abspath(os.path.join(HERE, "..", "..")),
               "/workspace/hydro-calc-44k5acg6", os.path.abspath(os.path.join(HERE, "..", "..", ".."))]:
     if _cand and os.path.isdir(os.path.join(_cand, "water_calc")):
         sys.path.insert(0, _cand)
@@ -33,8 +39,13 @@ for _cand in [os.environ.get("HYDRO_CALC_ROOT"), os.path.abspath(os.path.join(HE
 from water_calc.canal import (canal_params, branch_design_flow, normal_depth,
                               trapezoid_geometry, manning_discharge, hydraulic_best_ratio)
 
+_INPUT_CANDIDATES = [
+    os.path.join(HERE, "design_input.json"),
+    os.path.join(HERE, "..", "design_input.json"),
+    "/trae/shared/agv2_1209e72b49110bab582fe3d8c169784376e8a1b2/irrigation_design/design_input.json",
+]
 INPUT_PATH = sys.argv[1] if len(sys.argv) > 1 else \
-    "/trae/shared/agv2_1209e72b49110bab582fe3d8c169784376e8a1b2/irrigation_design/design_input.json"
+    next((p for p in _INPUT_CANDIDATES if os.path.isfile(p)), _INPUT_CANDIDATES[0])
 OUT_DIR = sys.argv[2] if len(sys.argv) > 2 else HERE
 
 YEAR = 1972
@@ -321,6 +332,11 @@ def cotton_pack(stages, rain, theta, alpha_mode):
     pe["Pe_total_mm"] = pe_total_mm
     pack = simulate_cotton(stages, pe, theta)
     pack["effective_rainfall_events"] = evs
+    # 有效降雨两种口径分列（不混用）：全序列 4/1—10/31（33 次）与棉花期 4/21 起（29 次）
+    pack["Pe_total_mm_all"] = pe_total_mm
+    pack["Pe_total_mm_cotton"] = sum(e["Pe_mm"] for e in evs if e["end"] >= "1972-04-21")
+    pack["Pe_total_m3mu_all"] = pe_total_mm * MM_TO_M3MU
+    pack["Pe_total_m3mu_cotton"] = pack["Pe_total_m3mu"]
     return pack
 
 
@@ -664,7 +680,8 @@ CANAL_CH = {
     "n_rough_branch": 0.0250, "n_rough_dou_nong": 0.0275,
     "side_slope_m": 1.25,
     "slope_tentative": 1.0 / 3000.0,
-    "J_branch": 1.25, "J_dou_nong_reference": 1.30,
+    "J_branch": 1.25,
+    # 斗、农渠为轮灌渠道，按轮灌放大设计，不计加大流量（不设 J_dou_nong）
 }
 
 
@@ -1001,7 +1018,7 @@ B2 = {
         "中稻、双季晚稻灌水制度及各次灌水率",
         "修正前/后逐日灌水率与图数据；设计灌水率 q设=0.571 及余量校核",
         "典型三支斗/农/支流量、输水损失、η支/η斗/η农、η系（支以下）、η综（支以下）",
-        "四支渠首设计流量（表 7-2 暂按与三支相同斗农布置，待确认）",
+        "四支渠首设计流量（表 7-2 暂按相同斗农渠条数和轮灌编组、各支按自身面积折算，待确认）",
         "斗、农渠水力断面（暂定比降 1/3000）及比降敏感性、轻砂壤土对照、η干 0.93~0.96 假设下完整 η系",
     ],
     "teacher_must_supply": [
@@ -1010,7 +1027,7 @@ B2 = {
         {"item": "1:25000 总体规划布置图（图4-51 或允许按地形图自布）",
          "missing": "任务书要求的图纸(1)；现有底图/自布均不得冒充"},
         {"item": "取水建筑物设计标准（洪水标准、坝高/堰顶高程、闸孔尺寸与孔数、消能防冲、基础处理）",
-         "missing": "取水枢纽布置、建筑物尺寸与工程量；任务书“1.2×1、2.3×1”原文不完整待核实"},
+         "missing": "取水枢纽布置、建筑物尺寸与工程量；任务书已给：水库位于兴隆峪上游 20 km 处（图外）、坝顶高程 50.2 m、正常水位 43.0 m、兴利库容 1.2×10⁸ m³、总库容 2.3×10⁸ m³；取水断面 A—A 位于水库下游，河底高程 30 m、覆盖层厚 2.5 m、比降 1/100、河底宽 82 m、河面宽 120 m；仍缺洪水标准、闸孔尺寸、消能防冲、基础处理等，且任务书未给渠首设计水位（31 m 无出处，若用仅作假设）"},
         {"item": "典型支渠首段还是典型支沟纵横断面（任务书设计要求(5)与成果(4)矛盾）",
          "missing": "图纸(4)的设计对象与纵/横断面；本稿仅做斗、农渠横断面"},
         {"item": "定线后的各段比降与地面线",
@@ -1019,9 +1036,10 @@ B2 = {
          "missing": "整章内容，依赖上述 5 项"},
     ],
     "pending_parameter_confirmation": [
-        "早稻泡田结束水层 h0（10 / 20 mm）", "棉花 θ̄（50% / 80%）与 α（中值 / 下限）",
-        "5 月降雨 198.5 还是 108.5（5/4=92.0 还是 2.0）", "其他三支是否同三支斗农布置；轻砂壤土范围",
-        "η田=0.95、支渠 J=1.25、斗农渠 J=1.3", "轮灌放大口径（斗 2×、农 4×）",
+        "早稻 4/25 复苗起始水层 h0（4/24 泡田结束；10 / 20 mm）", "棉花 θ̄（50% / 80%）与 α（中值 / 下限）",
+        "5 月降雨 198.5 还是 108.5（5/4=92.0 还是 2.0）",
+        "其他三支是否同三支斗农渠条数和轮灌编组、各支按自身面积折算（四支流量是否随之重算）；轻砂壤土范围",
+        "η田=0.95、支渠 J=1.25（斗、农渠为轮灌渠道，不计加大流量）", "轮灌放大口径（斗 2×、农 4×）",
         "最终提交形式（打印/手写手绘）与封面信息",
     ],
     "not_fabricated": [
