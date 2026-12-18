@@ -7,7 +7,7 @@ import json, math, os, sys, calendar, csv
 from datetime import date, timedelta
 
 CALC_PATH = sys.argv[1] if len(sys.argv) > 1 else \
-    "/trae/shared/agv2_1209e72b49110bab582fe3d8c169784376e8a1b2/irrigation_design/calc_output/calculation.json"
+    "/trae/shared/agv2_1209e72b49110bab582fe3d8c169784376e8a1b2/irrigation_design/calc_output_v2/calculation.json"
 OUTDIR = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(CALC_PATH)
 
 with open(CALC_PATH, encoding="utf-8") as f:
@@ -160,7 +160,7 @@ def eff_rain(alpha_mid):
     for run in runs:
         tot = sum(RAIN[d] for d in run)
         a = 0.0 if tot < 5 else ((0.9 if alpha_mid else 0.8) if tot <= 50 else (0.75 if alpha_mid else 0.70))
-        pe[run[-1]] = a * tot
+        pe[run[-1]] = a * tot * MM_TO_M3MU  # 存 m³/亩，与主算脚本一致
     return pe
 
 def sim_cotton(theta, alpha_mid):

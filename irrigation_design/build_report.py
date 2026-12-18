@@ -6,11 +6,18 @@ import json, os, sys, csv, calendar
 from datetime import date, timedelta
 
 CALC_PATH = sys.argv[1] if len(sys.argv) > 1 else \
-    "/trae/shared/agv2_1209e72b49110bab582fe3d8c169784376e8a1b2/irrigation_design/calc_output/calculation.json"
+    "/trae/shared/agv2_1209e72b49110bab582fe3d8c169784376e8a1b2/irrigation_design/calc_output_v2/calculation.json"
 OUTDIR = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(CALC_PATH)
+V1_CALC_PATH = sys.argv[3] if len(sys.argv) > 3 else \
+    "/trae/shared/agv2_1209e72b49110bab582fe3d8c169784376e8a1b2/irrigation_design/calc_output/calculation.json"
 
 with open(CALC_PATH, encoding="utf-8") as f:
     D = json.load(f)
+
+V1 = None
+if V1_CALC_PATH and os.path.isfile(V1_CALC_PATH):
+    with open(V1_CALC_PATH, encoding="utf-8") as f:
+        V1 = json.load(f)
 
 INP = D["inputs"]
 IR = D["irrigation_rate"]
@@ -121,14 +128,72 @@ TOTAL_AREA = sum(v["area_wanmu"] for v in INP["branch_canals"].values())
 COTTON_WMAX_COEF = 667 * 0.48 * 0.88
 COTTON_WMIN_COEF = 667 * 0.48 * 0.616
 COTTON_WT_01 = 667 * 0.1 * 0.48
+SORTED_AFTER_DESC = sorted(IR["daily_after"].values(), reverse=True)
+RANK27_Q = SORTED_AFTER_DESC[26]
+RANK27_DAYS = sum(1 for x in SORTED_AFTER_DESC if x >= RANK27_Q)
 
 
 # ---------- 报告正文 ----------
 L = []
 A = L.append
 
-A("# 王欣妍《农田水利学》灌区灌溉系统规划设计（组6）计算报告")
+A("# 王欣妍《农田水利学》灌区灌溉系统规划设计（组6）计算报告（v2）")
 A("")
+if V1 is not None:
+    v1_cot = V1["cotton"]["variants"]["theta50_alpha_mid"]
+    v2_cot = CO["variants"]["theta50_alpha_mid"]
+    v1_ir = V1["irrigation_rate"]
+    v1_sec = V1["canals"]["sections"]
+    v1_tb = V1["canals"]["typical_branch_chain"]
+    v2_tb = TB
+    def _ev_str(evs):
+        return "；".join(f"{d_md(e['date'])} {n(e['quota_m3mu'], 2)}" for e in evs)
+    v2_april30 = next(r for r in CO["variants"]["theta50_alpha_mid"]["daily_records"]
+                      if r["date"] == "1972-04-30")
+    v2_wmin1 = CO["stages"][0]["Wmin_m3mu"]
+    A("## v1→v2 修正说明（重要）")
+    A("")
+    A(f"**错误原因**：v1 的 `calc_irrigation.py` 在 `effective_rainfall()` 中把 `pe[run[-1]]` 存成了 `a*tot`（单位 mm），而 `simulate_cotton()` 逐日平衡里 `P = pe.get(d, 0.0)` 直接把该值当作 m³/亩使用，导致棉花有效降雨被放大 1/0.667 ≈ 1.5 倍（v1 基准有效降雨 {n(v1_cot['Pe_total_m3mu'], 2)} m³/亩，正确应为 {n(v2_cot['Pe_total_m3mu'], 2)} m³/亩）。v2 已改为 `pe[run[-1]] = a*tot*MM_TO_M3MU`（存 m³/亩），`info` 中仍同时保留 `Pe_mm` 与 `Pe_m3mu` 两个字段；`verify_calc.py` 的独立复算同步修正。")
+    A("")
+    A("**对棉花水量平衡的影响（基准：θ̄=50%、α 中值）**：")
+    A("")
+    A(md_table(["项目", "v1（错误）", "v2（修正后）", "变化"], [
+        ["有效降雨合计 (m³/亩)", n(v1_cot["Pe_total_m3mu"], 2), n(v2_cot["Pe_total_m3mu"], 2),
+         f"{n(v2_cot['Pe_total_m3mu'] - v1_cot['Pe_total_m3mu'], 2)}"],
+        ["灌水次数", v1_cot["n_irrigations"], v2_cot["n_irrigations"], f"+{v2_cot['n_irrigations'] - v1_cot['n_irrigations']}"],
+        ["灌水日期与定额 (m³/亩)", _ev_str(v1_cot["events"]), _ev_str(v2_cot["events"]),
+         f"{'、'.join(d_md(e['date']) for e in v1_cot['events'])} → {'、'.join(d_md(e['date']) for e in v2_cot['events'])}"],
+        ["总灌溉定额 (m³/亩)", n(v1_cot["total_quota_m3mu"], 2), n(v2_cot["total_quota_m3mu"], 2),
+         f"+{n(v2_cot['total_quota_m3mu'] - v1_cot['total_quota_m3mu'], 2)}"],
+        ["排水合计 (m³/亩)", n(v1_cot["drainage_total_m3mu"], 2), n(v2_cot["drainage_total_m3mu"], 2),
+         f"{n(v2_cot['drainage_total_m3mu'] - v1_cot['drainage_total_m3mu'], 2)}"],
+    ]))
+    A("")
+    A(f"> 说明：按本模型精确逐日平衡，v2 首次棉花灌水为 **{d_md(v2_cot['events'][0]['date'])}**（{n(v2_cot['events'][0]['quota_m3mu'], 2)} m³/亩），而非预期的 4/28。原因是 4/30 末储水量 W = {n(v2_april30['W_end_m3mu'], 4)} m³/亩，仅比幼苗期 Wmin = {n(v2_wmin1, 4)} m³/亩高 {n(v2_april30['W_end_m3mu'] - v2_wmin1, 4)} m³/亩，到 5/1 才低于下限触发灌水；后两次 7/29（{n(v2_cot['events'][1]['quota_m3mu'], 2)}）与 9/18（{n(v2_cot['events'][2]['quota_m3mu'], 2)}）与预期一致，总定额 {n(v2_cot['total_quota_m3mu'], 2)} m³/亩与预期约 170.4 m³/亩一致。")
+    A("")
+    A("**对灌水率、设计灌水率与渠道的影响**：")
+    A("")
+    v2_ma = IR["metrics_after"]
+    v1_ma = v1_ir["metrics_after"]
+    A(md_table(["项目", "v1", "v2", "说明"], [
+        ["修正后峰值 (m³/(s·万亩))", n(v1_ma["peak"], 6), n(v2_ma["peak"], 6), "v2 峰值由晚稻泡田单独形成"],
+        ["设计灌水率 q设 (m³/(s·万亩))", n(v1_ir["design_q"], 6), n(IR["design_q"], 6), "修正后降序第 30 位日值"],
+        ["峰值/设计", n(v1_ma["peak_ratio_to_q30"], 6), n(v2_ma["peak_ratio_to_q30"], 6), "均 ≤1.2"],
+        ["最小(非零)/设计", n(v1_ma["min_ratio_to_q30"], 6), n(v2_ma["min_ratio_to_q30"], 6), "均 ≥0.3"],
+        ["停水段长度 (d)", str(v1_ma["zero_gaps_inner"]), str(v2_ma["zero_gaps_inner"]), "v2 无 <5 d 短停水"],
+        ["三支 Q支毛 (m³/s)", n(v1_tb["branch"]["Q_gross_design"], 6), n(v2_tb["branch"]["Q_gross_design"], 6),
+         f"{n(v2_tb['branch']['Q_gross_design'] - v1_tb['branch']['Q_gross_design'], 6)}"],
+        ["四支渠首毛流量合计 (m³/s)", n(V1["canals"]["total_branch_gross_m3s"], 6), n(CA["total_branch_gross_m3s"], 6),
+         f"{n(CA['total_branch_gross_m3s'] - V1['canals']['total_branch_gross_m3s'], 6)}"],
+        ["η系 / η综（支以下）", f"{n(v1_tb['eta_system_below_branch'], 4)} / {n(v1_tb['eta_comprehensive_below_branch'], 4)}",
+         f"{n(v2_tb['eta_system_below_branch'], 4)} / {n(v2_tb['eta_comprehensive_below_branch'], 4)}", "随 q设 与流量变化"],
+        ["斗渠断面 b×h (m)", f"{n(v1_sec['dou']['b'], 2)}×{n(v1_sec['dou']['h'], 2)}", f"{n(SEC['dou']['b'], 2)}×{n(SEC['dou']['h'], 2)}", "暂定比降 1/3000"],
+        ["农渠断面 b×h (m)", f"{n(v1_sec['nong']['b'], 2)}×{n(v1_sec['nong']['h'], 2)}", f"{n(SEC['nong']['b'], 2)}×{n(SEC['nong']['h'], 2)}", "暂定比降 1/3000"],
+    ]))
+    A("")
+    A("**v2 重排说明**：由于棉花由 2 次变为 3 次，v1 的修正表直接套用会出现峰值比超限、最小比不足及短停水段。v2 按教材 p.89 原则重新做约束内离散搜索，锁定早晚稻泡田与中稻 7/22 避峰结构，重新调整各事件 T/日期/定额；新修正表见第 7.1 节，全部 8 项约束复算通过。v1 结果保留在 `calc_output/` 目录作对照，本报告与数据均在 `calc_output_v2/`。")
+    A("")
+
 A("## 0. 任务与数据源")
 A("")
 A(md_table(["项目", "内容"], [
@@ -352,7 +417,9 @@ A(f"W0 {n(b['W_initial_m3mu'], 2)} + 有效降雨 {n(b['Pe_total_m3mu'], 4)} + �
 A("")
 A("### 4.4 棉花结果与工程判断")
 A("")
-A(f"- 四种组合均只灌 {min(v['n_irrigations'] for v in CO['variants'].values())} 次（5 月初一次、8 月一次），总定额 {n(min(COTTON_TOTALS), 1)}~{n(max(COTTON_TOTALS), 1)} m³/亩，差异很小；θ̄ 主要影响 8 月灌水日期（{COTTON_AUG_DATES[0]}~{COTTON_AUG_DATES[-1]}）和 W_T，α 主要影响排水量。")
+d50m = "、".join(d_md(e["date"]) for e in CO["variants"]["theta50_alpha_mid"]["events"])
+d80m = "、".join(d_md(e["date"]) for e in CO["variants"]["theta80_alpha_mid"]["events"])
+A(f"- 四种组合灌水次数为 {min(v['n_irrigations'] for v in CO['variants'].values())}~{max(v['n_irrigations'] for v in CO['variants'].values())} 次：θ̄=50%（α 中值）为 {CO['variants']['theta50_alpha_mid']['n_irrigations']} 次（{d50m}），θ̄=80%（α 中值）为 {CO['variants']['theta80_alpha_mid']['n_irrigations']} 次（{d80m}）；总定额 {n(min(COTTON_TOTALS), 1)}~{n(max(COTTON_TOTALS), 1)} m³/亩，差异不大；θ̄ 主要影响 W_T 与 7—9 月灌水日期，α 主要影响排水量。")
 A(f"- 设计年有效降雨很大（约 {n(b['Pe_total_m3mu']/0.667, 0)} mm），排水量 {n(b['drainage_total_m3mu'], 2)} m³/亩；这是“中等干旱年”资料下由逐日降雨与 Wmax 上限得到的客观结果，不是漏算。")
 A(f"- {d_md(BASE_COTTON_EVENTS[0]['date'])} 灌水发生在 {d_md(PE_MAY_STORM['end'])} 大暴雨（{n(PE_MAY_STORM['rain_mm'], 1)} mm）之前，是“连续有雨日合并、有效降雨记最后一天”口径造成的；若老师要求按日分配有效降雨或允许这次灌水前移/取消，需要重算。")
 A("")
@@ -455,7 +522,11 @@ rows = [
 ]
 A(md_table(["检查项", "统计结果", "结论"], rows))
 A("")
-A(f"修正后：峰值 {n(ma['peak'], 6)}（8/12—8/15），设计灌水率 {n(IR['design_q'], 6)}，峰值比为 {n(ma['peak_ratio_to_q30'], 6)}；非零最小 {n(ma['min_nonzero'], 6)}（8/17—8/22 棉花单独灌水段），最小比为 {n(ma['min_ratio_to_q30'], 6)}；两项都刚好在限值内（余量分别约 {n((1.2-ma['peak_ratio_to_q30'])*100, 3)}% 与 {n((ma['min_ratio_to_q30']-0.3)*100, 3)}%）。")
+peak_dates = sorted(date.fromisoformat(d) for d, v in IR["daily_after"].items() if abs(v - ma["peak"]) < 1e-9)
+min_dates = sorted(date.fromisoformat(d) for d, v in IR["daily_after"].items() if abs(v - ma["min_nonzero"]) < 1e-9)
+def _span(ds):
+    return f"{d_md(ds[0].isoformat())}—{d_md(ds[-1].isoformat())}"
+A(f"修正后：峰值 {n(ma['peak'], 6)}（{_span(peak_dates)}），设计灌水率 {n(IR['design_q'], 6)}，峰值比为 {n(ma['peak_ratio_to_q30'], 6)}；非零最小 {n(ma['min_nonzero'], 6)}（{_span(min_dates)}），最小比为 {n(ma['min_ratio_to_q30'], 6)}；两项都刚好在限值内（余量分别约 {n((1.2-ma['peak_ratio_to_q30'])*100, 3)}% 与 {n((ma['min_ratio_to_q30']-0.3)*100, 3)}%）。")
 A("")
 A("### 7.4 设计灌水率选取（累积 30 d 以上最大值）")
 A("")
@@ -464,7 +535,7 @@ A("")
 rows = [[x["rank"], n(x["q_value"], 6), x["days_ge_value"]] for x in IR["cumulative_table"]]
 A(md_table(["rank", "日灌水率 q (m³/(s·万亩))", "days ≥ q"], rows))
 A("")
-A(f"**设计灌水率 q设 = {n(IR['design_q'], 6)} m³/(s·万亩)**（降序第 30 位，至少 30 d 达到；比它略大的第 27 位 {n(IR['cumulative_table'][5]['q_value'], 6)} 只有 27 d）。")
+A(f"**设计灌水率 q设 = {n(IR['design_q'], 6)} m³/(s·万亩)**（降序第 30 位，至少 30 d 达到；比它略大的第 27 位 {n(RANK27_Q, 6)} 只有 {RANK27_DAYS} d）。")
 A(f"- 与经验值对比：水稻灌区 0.45~0.6 m³/(s·万亩)，本值 {n(IR['design_q'], 4)} 处于上限附近；全灌区 {n(TOTAL_AREA, 2)} 万亩田间净流量 Q田净 = q设×{n(TOTAL_AREA, 2)} = {n(IR['design_q']*TOTAL_AREA, 4)} m³/s。")
 A("- 敏感性：不同 h0、θ̄、α 组合对**修正前**灌水率的峰值与第 30 位日值均无影响（峰值由中稻/晚稻决定，见表）；但不同组合会改变早稻 4/25 事件、棉花 5 月初/8 月事件，进而影响修正后的细节，故基准方案仍标“待确认”。")
 A("")
@@ -593,7 +664,7 @@ A(f"1. **设计灌水率** {n(IR['design_q'], 4)} m³/(s·万亩) 落在水稻�
 A(f"2. **灌水率修正**后峰值 {n(ma['peak'], 4)}、非零最小 {n(ma['min_nonzero'], 4)}，分别为设计值的 {n(ma['peak_ratio_to_q30'], 3)} 倍与 {n(ma['min_ratio_to_q30'], 3)} 倍，均满足 120% / 30% 限值，但余量很小；停水段最短 5 d（两段），无 <5 d 短停水。若老师对 h0、θ̄、α 或修正口径有不同要求，应重跑 `calc_irrigation.py` 与 `verify_calc.py`。")
 A(f"3. **水利用系数** η系（支以下）= {n(TB['eta_system_below_branch'], 3)}、η综 = {n(TB['eta_comprehensive_below_branch'], 3)}，高于表4-24 对 1~30 万亩灌区 ≥0.65 的规划下限；主要因为按中壤土、渠道较短且斗农渠轮灌放大后流量较大、σ 较小。若下游龙尾河一带轻砂壤土（A=3.4，m=0.50）范围较大，损失会增加，需按实际分段重算。")
 A(f"4. **早稻定额偏低**：计算总定额 h0=10 为 {n(ER['variants']['h0_10']['total_quota_m3mu'], 1)} m³/亩、h0=20 为 {n(ER['variants']['h0_20']['total_quota_m3mu'], 1)} m³/亩，远低于表2-9 调查值 270~330 m³/亩。已核对逐日平衡闭合，偏低源于设计年 4—7 月降雨多、排水量大，属参数口径结果，不应硬套调查值；已作为待确认问题提请老师判断。")
-A(f"5. **棉花定额** {n(CO['variants']['theta50_alpha_mid']['total_quota_m3mu'], 1)} m³/亩、仅 2 次灌水，与有效降雨 {n(CO['variants']['theta50_alpha_mid']['Pe_total_m3mu']/0.667, 0)} mm、排水 {n(CO['variants']['theta50_alpha_mid']['drainage_total_m3mu'], 0)} m³/亩相对应；5/4 灌水与 5/7 暴雨的先后关系受“有效降雨记最后一天”口径影响，需老师确认。")
+A(f"5. **棉花定额** {n(CO['variants']['theta50_alpha_mid']['total_quota_m3mu'], 1)} m³/亩、{CO['variants']['theta50_alpha_mid']['n_irrigations']} 次灌水，与有效降雨 {n(CO['variants']['theta50_alpha_mid']['Pe_total_m3mu']/0.667, 0)} mm、排水 {n(CO['variants']['theta50_alpha_mid']['drainage_total_m3mu'], 0)} m³/亩相对应；{d_md(BASE_COTTON_EVENTS[0]['date'])} 灌水与 {d_md(PE_MAY_STORM['end'])} 暴雨的先后关系受“有效降雨记最后一天”口径影响，需老师确认。")
 A(f"6. **断面**：斗、农渠在暂定比降 1/3000 下均满足 |Q−Q计算|/Q ≤ 5%、v_cd < v < v_cs，且宽深比在经验范围内；比降、糙率、边坡一旦调整需重新试算。")
 A("7. **未完成/不可编造部分**：干渠各段设计流量与纵横断面、取水建筑物、1:25000 布置图、土方量均因缺图4-51/定线/设计标准而标“待确认”，未给出任何编造数值；需老师答疑后再补第 6 章及相应图纸。")
 A("")
@@ -632,9 +703,8 @@ for (crop, kind, orig_date, m0, m1, mult) in QUOTA_CHANGES:
     key = (crop, round((mult - 1) * 100))
     qc[key] = qc.get(key, 0) + 1
 quota_desc = "；".join(f"{crop} {cnt} 次 {pv:+d}%" for (crop, pv), cnt in qc.items())
-sorted_after_desc = sorted(IR["daily_after"].values(), reverse=True)
-rank27_q = sorted_after_desc[26]
-rank27_days = sum(1 for x in sorted_after_desc if x >= rank27_q)
+rank27_q = RANK27_Q
+rank27_days = RANK27_DAYS
 milk_stage = next(s for s in INP["early_rice_stages"] if s["stage"] == "乳熟")
 milk_max = milk_stage["water_layer_mm"].split("-")[2]
 evap = INP["evaporation_mm"]
@@ -646,7 +716,7 @@ q(2, "早稻泡田结束田面水层 h0 取 10 还是 20 mm",
   f"影响 {d_md(EV_H10[0]['date'])} 是否有灌水事件、早稻总定额与灌水率图 4 月下旬—5 月初段")
 q(3, "棉花计划湿润层加深时新增土层平均含水率 θ̄",
   f"按 50% 与 80% 两套计算；基准暂取 50%（每 0.1 m 补水 {n(COTTON_WT_01*0.5, 3)} m³/亩）",
-  f"影响 W_T（{n(c50m['W_T_total_m3mu'], 2)} vs {n(c80m['W_T_total_m3mu'], 2)} m³/亩）、8 月灌水日期（{COTTON_AUG_DATES[0]} vs {COTTON_AUG_DATES[-1]}）与 8 月灌水率")
+  f"影响 W_T（{n(c50m['W_T_total_m3mu'], 2)} vs {n(c80m['W_T_total_m3mu'], 2)} m³/亩）、灌水次数与日期（θ̄=50%：{c50m['n_irrigations']} 次 {d50m}；θ̄=80%：{c80m['n_irrigations']} 次 {d80m}）及 7—9 月灌水率")
 q(4, "典型支渠首段还是典型支沟纵横断面（任务书设计要求(5)与成果(4)矛盾）", "本轮只做典型三支斗、农渠水力断面；支渠/支沟断面待定", "影响最终图纸第 4 张的内容与纵横断面设计对象")
 q(5, "取水建筑物设计标准与尺寸", "仅列已知：A—A 断面河底 30 m、比降 1/100、砂卵石厚 2.5 m、河底宽 82 m、水面宽 120 m、拦河坝式、渠首设计水位 31 m；缺洪水标准、坝高、闸孔尺寸、消能等", "取水枢纽布置、坝/闸尺寸、消能与工程量无法设计；任务书水库库容“1.2×1、2.3×1”原文不完整也需核实")
 q(6, "其他三支是否与三支相同斗、农渠布置；轻砂壤土段范围", f"暂按四支均同三支布置（η田、η农、η斗相同），全部按中壤土 A={CH['A']}、m={CH['m_exponent']}", "若下游龙尾河一带轻砂壤土（A=3.4、m=0.50）范围大，支渠/斗农渠损失增大、η降低、断面需加大")
@@ -673,8 +743,8 @@ q(17, f"修正方案：日期后移多于前移（后移 {len(POS_SHIFTS)} 次�
   f"已满足全部硬约束（峰值比 {n(ma['peak_ratio_to_q30'], 3)}、最小比 {n(ma['min_ratio_to_q30'], 3)}、无 <5 d 停水）；但“以前移为主”未完全体现",
   "若老师要求严格以前移为主或不接受泡田/棉花定额调整，需重做修正方案并可能改变设计灌水率")
 q(18, "设计灌水率取“降序第 30 位日值”（累积 ≥30 d 最大值）",
-  f"q设={n(IR['design_q'], 6)} m³/(s·万亩)；第 27 位 {n(rank27_q, 6)} 仅 {rank27_days} d；若取整为 0.57 则峰值比 {n(ma['peak']/0.57, 4)}",
-  "请确认 30 d 口径及是否允许保留 0.5707（不建议取整到 0.57 以下）；q设直接决定渠道流量与断面")
+  f"q设={n(IR['design_q'], 6)} m³/(s·万亩)；第 27 位 {n(rank27_q, 6)} 仅 {rank27_days} d",
+  f"请确认 30 d 口径；建议保留设计值 {n(IR['design_q'], 4)}（取整不宜低于该值）；q设直接决定渠道流量与断面")
 q(19, "轮灌放大解释：斗渠 2 倍、农渠 4 倍（两级各 2 组叠加）",
   f"同时工作斗渠 {CH['n_dou_working']} 条、每条带 {CH['n_nong_working_per_dou']} 条工作农渠，共 {CH['n_dou_working']*CH['n_nong_working_per_dou']} 条农渠；支渠续灌不放大",
   "若按农渠仅放大 2 倍理解，斗/农渠流量、损失、η 与断面都会不同")
@@ -685,6 +755,11 @@ q(22, f"早稻阶段转换排水口径：{d_md(MILK_FIRST['date'])} 乳熟首日
   f"若仅在降雨日排水，{d_md(EARLY_711['date']) if EARLY_711 else '—'} 的 {n(EARLY_711['quota_mm'], 2) if EARLY_711 else '—'} mm 灌水可能取消，早稻定额与 7 月灌水率改变")
 q(23, f"棉花 W0={n(CO['W_initial_m3mu'], 0)} m³/亩、n={CO['n_porosity']}、Wmax/Wmin 系数、地下水补给比例、θ̄ 公式", "均按任务书表5 注与教材式(2-3)、表3-1 采用", "请确认无其他试验修正系数")
 q(24, "干渠、取水建筑物、1:25000 布置、土方量及第 6 章", "统一标“待确认/待补”，未编造数值", "需老师提供图4-51或允许按地形图自布，并给出取水建筑物设计标准后补齐")
+v2_ap30 = next(r for r in CO["variants"]["theta50_alpha_mid"]["daily_records"] if r["date"] == "1972-04-30")
+v2_wmin1 = CO["stages"][0]["Wmin_m3mu"]
+q(25, "v2 棉花首次灌水日期：精确逐日平衡为 5/1，与预期 4/28 相差 3 d",
+  f"4/30 末 W={n(v2_ap30['W_end_m3mu'], 4)} m³/亩，仅比幼苗期 Wmin={n(v2_wmin1, 4)} 高 {n(v2_ap30['W_end_m3mu']-v2_wmin1, 4)}，5/1 才低于下限；三次定额合计 {n(c50m['total_quota_m3mu'], 2)} m³/亩（预期约 170.4）",
+  "若老师预期 4/28，请确认 W0=102、Wmin 系数 0.616、有效降雨合并口径或是否将 4/28 的 1.5 mm 降雨计入；确认后重算")
 
 p(md_table(["序号", "待确认事项", "当前暂定值/处理", "影响"], rows))
 p("")
