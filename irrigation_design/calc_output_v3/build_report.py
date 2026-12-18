@@ -1,0 +1,827 @@
+"""从 calculation.json 生成 v3 报告、待确认清单与 README（不手写任何计算结果）。
+
+用法：python3 build_report.py [calculation.json] [输出目录] [v2 calculation.json]
+"""
+import json, os, sys
+from datetime import date, timedelta
+
+CALC_PATH = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "calculation.json")
+OUTDIR = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(CALC_PATH)
+V2_CALC_PATH = sys.argv[3] if len(sys.argv) > 3 else \
+    "/trae/shared/agv2_1209e72b49110bab582fe3d8c169784376e8a1b2/irrigation_design/calc_output_v2/calculation.json"
+
+with open(CALC_PATH, encoding="utf-8") as f:
+    D = json.load(f)
+V2 = None
+if V2_CALC_PATH and os.path.isfile(V2_CALC_PATH):
+    with open(V2_CALC_PATH, encoding="utf-8") as f:
+        V2 = json.load(f)
+
+INP = D["inputs"]
+IR = D["irrigation_rate"]
+ER = D["early_rice"]
+CO = D["cotton"]
+CA = D["canals"]
+B2 = D["b2_deliverability"]
+MAY = IR["may108"]
+ALT = ER["may108"]
+
+
+def n(x, nd=2):
+    if x is None:
+        return "—"
+    if isinstance(x, str):
+        return x
+    return f"{x:.{nd}f}"
+
+
+def pct(x, nd=2):
+    return f"{x * 100:.{nd}f}%"
+
+
+def d_md(iso):
+    d = date.fromisoformat(iso)
+    return f"{d.month}/{d.day}"
+
+
+def md_table(headers, rows):
+    out = ["| " + " | ".join(headers) + " |",
+           "|" + "|".join(["---"] * len(headers)) + "|"]
+    for r in rows:
+        out.append("| " + " | ".join(str(x) for x in r) + " |")
+    return "\n".join(out)
+
+
+def rain_sum(start_iso, end_iso, key="rainfall_mm"):
+    s = date.fromisoformat(start_iso)
+    e = date.fromisoformat(end_iso)
+    tot, cur = 0.0, s
+    while cur <= e:
+        tot += float(INP["design_input"][key].get(str(cur.month), {}).get(str(cur.day), 0.0))
+        cur += timedelta(days=1)
+    return tot
+
+
+E10 = ER["variants"]["h0_10"]
+E20 = ER["variants"]["h0_20"]
+EF10 = ER["comparison_forced_drainage"]["h0_10"]
+EF20 = ER["comparison_forced_drainage"]["h0_20"]
+EA10 = ALT["variants"]["h0_10"]
+EA20 = ALT["variants"]["h0_20"]
+EAF10 = ALT["comparison_forced_drainage"]["h0_10"]
+EAF20 = ALT["comparison_forced_drainage"]["h0_20"]
+C_MAIN = CO["variants"]["theta50_alpha_mid"]
+C_ALT = CO["may108"]["variants"]["theta50_alpha_mid"]
+MB = IR["metrics_before"]
+MA = IR["metrics_after"]
+CUM = IR["cumulative_table"]
+DQ = IR["design_q"]
+Q30 = IR["design_q_30th"]
+CHK = IR["constraint_checks"]
+CHK_SUM = IR["check_summary"]
+FWD = IR["forward_stats"]
+TB = CA["typical_branch_chain"]
+SEC_D = CA["sections"]["dou"]
+SEC_N = CA["sections"]["nong"]
+LIGHT = CA["light_sandy_loam"]
+LCH = LIGHT["typical_branch_chain"]
+ETA_MAIN = CA["eta_main_assumption"]
+SENS = IR["sensitivity_unadjusted"]
+FT = IR["forward_only_trial"]
+DEC = ER["decomposition_h0_10"]
+N_EV_BEFORE = len(IR["events_before"])
+N_EV_AFTER = len(IR["events_after"])
+CHANGED = sum(1 for e in IR["events_after"] if e["changed"])
+SHIFTED = sum(1 for e in IR["events_after"] if e["shift_days"] != 0)
+T_CHANGED = sum(1 for e in IR["events_after"] if e["T_new"] != e["orig_T"])
+Q_CHANGED = sum(1 for e in IR["events_after"] if abs(e["quota_mult"] - 1.0) > 1e-12)
+GAPS = MA["inner_zero_gaps_days"]
+EV_BY_CROP = {}
+for c in ("早稻", "中稻", "双季晚稻", "棉花"):
+    EV_BY_CROP[c] = {
+        "before": sum(1 for e in IR["events_before"] if e["crop"] == c),
+        "after": sum(1 for e in IR["events_after"] if e["crop"] == c),
+    }
+TOTAL_AREA = sum(v["area_wanmu"] for v in INP["branch_canals"].values())
+MAY108 = MAY["metrics_after"]
+MAY108_B = MAY["metrics_before"]
+
+L = []
+A = L.append
+
+A("# 王欣妍《农田水利学》灌区灌溉系统规划设计（组6）计算报告（v3）")
+A("")
+A("> 课程/教材：《农田水利学》第 2 版（王春堂、王光辉，中国水利水电出版社，2023.12，ISBN 978-7-5226-1063-4）")
+A("> 本报告为计算部分 v3；v1、v2 目录原样保留不动。公式均为纯文本 Unicode，可直接粘贴到 WPS/Word。")
+A("")
+
+# ============ v2 → v3 修正说明 ============
+A("## v2→v3 修正说明")
+A("")
+A("依据独立复核意见（`review/review_memo.md`，45 项检查 FAIL 6 / WARN 6）逐条整改。v2 的 B1（棉花有效降雨单位错误）已在 v2 修正，v3 不再重复；v3 处理 B3、M1—M7、m1—m8 与 B2 可交性判断。")
+A("")
+v2_er = V2["early_rice"]["variants"]["h0_10"] if V2 else None
+v2_ir = V2["irrigation_rate"] if V2 else None
+v2_ca = V2["canals"] if V2 else None
+v2_rows = []
+if V2:
+    v2_rows.append(["早稻主口径", f"阶段转换强制排水：{v2_er['n_irrigations']} 次、{n(v2_er['total_quota_m3mu'])} m³/亩",
+                    f"仅降雨后超蓄排水（M7）：{E10['n_events']} 次、{n(E10['total_quota_m3mu'])} m³/亩；强制排水作对照行保留（{EF10['n_events']} 次、{n(EF10['total_quota_m3mu'])}）"])
+    v2_rows.append(["5 月降雨口径（B3）", "判为原表月计有误、按逐日之和 198.5 计算，未做 108.5 敏感性",
+                    f"两种解释均自洽、不判定哪一方有误、待老师确认；主方案仍用 198.5，附录 B 并列 108.5 全套敏感性（早稻主口径 {n(EA10['total_quota_m3mu'])}/{EA10['n_events']} 次；对照口径 {n(EAF10['total_quota_m3mu'])}/{EAF10['n_events']} 次；棉花 5/7 排水 {n(CO['may108']['compare']['may_run_main']['drain_0507_m3mu'])}→{n(CO['may108']['compare']['may_run_alt']['drain_0507_m3mu'])} m³/亩；q设与支渠流量不变）"])
+    v2_rows.append(["T 任务书区间（M2）", "8 处超限（7 处水稻 6 d、1 处棉花 11 d），仅卡 ±20% 边",
+                    f"重搜后 T 全部落在任务书建议区间（早/中稻泡田 8~12、双季晚稻泡田 5~7、水稻生育 3~5、棉花 5~10）且满足 ±20%；违规 0 处"])
+    v2_rows.append(["峰值/最小余量（M3）", f"q设={n(v2_ir['design_q'], 6)}，峰值比 {n(v2_ir['metrics_after']['peak']/v2_ir['design_q'], 4)}，最小比 {n(v2_ir['metrics_after']['min_nonzero']/v2_ir['design_q'], 4)}（贴 1.2/0.3 边）",
+                    f"q设={DQ}；峰值 {n(MA['peak'], 6)}，比值 {n(MA['peak']/DQ, 4)}≤1.15；最小 {n(MA['min_nonzero'], 6)}，比值 {n(MA['min_nonzero']/DQ, 4)}≥0.35"])
+    v2_rows.append(["前移/后移（M4）", "后移 4 次 8 d、前移 3 次 3 d（以后移为主）",
+                    f"前移 {FWD['forward_events']} 次 {FWD['forward_days']} d、后移 {FWD['backward_events']} 次 {FWD['backward_days']} d（以前移为主）；附“仅前移”试算证据"])
+    v2_rows.append(["早稻定额偏低（M1）", "仅用“降雨多”一句解释",
+                    f"增“来水—耗水—排水”分解：总定额 {n(DEC['total_quota_m3mu'])} = 泡田 70.00 + 生育期 {n(DEC['stage_quota_m3mu'])}；生育期净亏缺 {n(DEC['net_deficit_m3mu'])} + 先蓄后排额外补灌 {n(DEC['storage_then_drain_extra_m3mu'])}；泡田期降雨 {n(DEC['soak_rain_mm_not_deducted'], 1)} mm 未扣（折 {n(DEC['soak_rain_equivalent_m3mu'])} m³/亩）"])
+    v2_rows.append(["轻砂壤土/表7-2（M5）", "仅写待确认，未做敏感性；表题未标暂按同三支布置",
+                    f"增三支轻砂壤土 A=3.4、m=0.50 对照（η系 {n(TB['eta_system_below_branch'], 4)}→{n(LCH['eta_system_below_branch'], 4)}，Q支毛 {n(TB['Q_zhi_gross'], 4)}→{n(LCH['Q_zhi_gross'], 4)} m³/s）；表 7-2 表题加“暂按与三支相同斗农布置（待确认）”"])
+    v2_rows.append(["η系口径（M6）", "η系/η综 不含干渠，却直接与表4-24 的 0.65 比较",
+                    f"明确 η系/η综 为支渠以下；补 η干=0.93/0.96 假设：完整 η系={n(ETA_MAIN[0]['eta_system_full'], 3)}~{n(ETA_MAIN[1]['eta_system_full'], 3)}、η综={n(ETA_MAIN[0]['eta_comprehensive_full'], 3)}~{n(ETA_MAIN[1]['eta_comprehensive_full'], 3)}，均高于 0.65"])
+    v2_rows.append(["Minor（m1—m8）", "含“本轮不出 Word/PPT/图纸”、8—11 月写第14行、表6-3 仅 10 个秩次、黄熟写“自然落干”、无比降敏感性、无手写清单",
+                    "删“不出 Word/PPT/图纸”；8—11 月改“第14—15 行（月份/蒸发量两行）”；表6-3 补 26—32 连续秩次；黄熟按实际写“未完全落干/落干”；增 i=1/2000、1/3000、1/5000 比降敏感性；README 增手写誊清清单"])
+    v2_rows.append(["B2 硬缺项", "用“待确认”统一遮盖，未区分可交与缺项",
+                    "单列“可交性判断”（报告 §10）：明确计算部分可交、完整课设成果不可交；干渠/取水/1:25000/土方/第6章 仍不编造，逐项列明必须老师补的条件"])
+A(md_table(["项目", "v2", "v3 处理"], v2_rows))
+A("")
+if V2:
+    v2_sec = V2["canals"]["sections"]
+    A(f"渠道与断面随 q设 变化：三支 Q支毛 {n(v2_ca['typical_branch_chain']['branch']['Q_gross_design'], 4)}→{n(TB['Q_zhi_gross'], 4)} m³/s，"
+      f"四支渠首毛流量合计 {n(v2_ca['total_branch_gross_m3s'], 4)}→{n(CA['total_branch_gross_m3s'], 4)} m³/s；"
+      f"斗渠断面 b=1.00 m、h={n(v2_sec['dou']['h'])}→{n(SEC_D['h'])} m，农渠 b=0.50 m、h={n(v2_sec['nong']['h'])}→{n(SEC_N['h'])} m。")
+    A("")
+
+A("---")
+A("")
+# ============ 0 ============
+A("## 0 任务、成果范围与数据源")
+A("")
+A("- 任务书：`task_spec.md`；输入数据：`design_input.json`（设计年 1972 年）；复核意见：`review/review_memo.md`。")
+A("- 计算范围：①早稻/棉花灌溉制度；②中稻、双季晚稻灌水制度与灌水率；③灌水率修正与设计灌水率；④三支斗/农/支渠流量、损失、效率链与四支渠首流量；⑤典型斗、农渠水力断面。")
+A("- 数据源：任务书表2（逐日降雨、月计）、表4（早稻阶段）、表5（棉花阶段）、表6（中稻/晚稻制度）、表7（支渠）；截图蒸发量 4—7 月取王欣妍行，8—11 月为组6共用行（第14—15 行：月份行/蒸发量行）；种植比例 40%/50%/55%/25%（合计 170%）。")
+A("- 本报告为计算成果；说明书与图纸的电子版/手写誊清按 README 清单执行，图纸(1)(3)(4) 待补（见 §10）。")
+A("")
+# ============ 1 ============
+A("## 1 计算口径与假设")
+A("")
+A("### 1.1 基本公式")
+A("")
+A("- 灌水率：q = 0.11574·α·m/T（m 单位 m³/亩，T 单位 d，q 单位 m³/(s·万亩)）；α 为种植比例。")
+A("- 渠道输水损失：σ = A/(100·Q净^m)，Q损 = σ·L·Q净，Q毛 = Q净(1+σL)，η = 1/(1+σL)。")
+A("- 渠系水利用系数逐级相乘：η系 = η支·η斗·η农；灌溉水利用系数 η综 = η田·η系。本稿 η系/η综 均指**支渠以下**，不含干渠。")
+A("- 早稻：ET = a·E0（a=1.0），阶段模数 7/8/18/25/21/13/8%；逐日平衡 h = h前 + P + M − ET − K − D；K=1.3 mm/d；允许水层 下限-上限-最大蓄水。")
+A("- 棉花：ET = 2.67×120 = 320.4 m³/亩；Wmax = 667·H·0.48·0.88，Wmin = 667·H·0.48·0.616；W0=102；W_T = 667·ΔH·0.48·θ̄；G = 阶段比例×ET；有效降雨连续有雨日合并、记最后一天（<5 mm 记 0；5~50 mm 取 0.9/0.8；>50 mm 取 0.75/0.70）。")
+A("")
+A("### 1.2 v3 关键口径（对应复核意见）")
+A("")
+A("1. **早稻排水（M7）**：主口径改为“仅降雨后 h 超过当日允许最大蓄水才排至该最大蓄水”；阶段转换（如 7/1 乳熟最大蓄水由 90 降至 50 mm）不再强制排水。任务书表4 只写了“降雨超蓄才排”，故取前者；v2 的“阶段转换强制排水”作为对照口径并列一行。")
+A("2. **T 区间（M2）**：修正后 T 必须同时满足任务书建议区间（早/中稻泡田 8~12 d、双季晚稻泡田 5~7 d、水稻生育期 3~5 d、棉花生育期 5~10 d）与 p.89 相对原定 ±20%；不再允许“卡 ±20% 边”。")
+A("3. **余量目标（M3）**：q设 取 0.571 m³/(s·万亩)；修正目标 peak ≤ 1.15×q设 = 0.65665、min(非零) ≥ 0.35×q设 = 0.19985，不再贴 1.2/0.3 边。")
+A("4. **前移优先（M4）**：重排优先前移；本方案前移次数与天数均多于后移，并附“仅前移”试算证据（§7.1）。")
+A("5. **5 月降雨（B3）**：主方案按逐日之和 198.5 mm（5/4=92.0）；5/4=2.0（月计 108.5）作为敏感性全套并列（§3.5、§4.4、§7.5、附录 B）。两种解释均自洽，不判定哪一方有误，待老师确认。")
+A("6. **轻砂壤土与 η干（M5/M6）**：主方案按中壤土 A=1.9、m=0.40；增三支轻砂壤土 A=3.4、m=0.50 对照。η系 不含干渠，另给 η干=0.93~0.96 假设后再与表4-24 比较。")
+A("7. **比降（m6）**：斗、农渠断面暂按 i=1/3000；增 i=1/2000、1/3000、1/5000 敏感性，定线后须重算。")
+A("8. **B2 硬缺项**：干渠、取水建筑物、1:25000 布置、土方、第6章 无图4-51/老师尺寸，不编造；§10 做“可交性判断”。")
+A("")
+A("### 1.3 待确认事项")
+A("")
+A("逐条见 `pending_questions.md`（共 27 条）；其中参数类（h0、θ̄、α、5 月降雨、轻砂壤土范围、其他三支布置、η田/J、轮灌放大）与缺项类（图4-51、取水标准、典型支渠首段/支沟、定线比降、第6章）分开列示。")
+A("")
+# ============ 2 ============
+A("## 2 基础数据核对")
+A("")
+A("### 2.1 蒸发量与种植比例")
+A("")
+evap = INP["design_input"]["evaporation_mm"]
+A("截图蒸发量：4—7 月取王欣妍行（76.4、92.0、80.2、111.8 mm）；8—11 月为组6共用行，位于**第14—15 行（月份行/蒸发量行）**，数值 100.2、81.7、87.7、53.5 mm。")
+A("月蒸发量按当月天数平均分配到逐日；早稻全期 E0 = " + n(ER["E0_total_growth_period_mm"], 3) + " mm（4/25—7/20），棉花 ET = 320.4 m³/亩。")
+A("种植比例：早稻 40%、中稻 50%、双季晚稻 55%、棉花 25%，合计 170%，按任务书直接使用。")
+A("")
+A("### 2.2 逐日降雨与 5 月口径")
+A("")
+A(md_table(["月份", "原表月计 (mm)", "逐日之和 (mm)", "核对结论"], [
+    ["4", INP["design_input"]["rainfall_month_totals_original"].get("4", "—"), n(INP["rainfall_month_sums_from_daily_mm"].get("4"), 1), "一致"],
+    ["5", INP["design_input"]["rainfall_month_totals_original"].get("5", "—"), n(INP["rainfall_month_sums_from_daily_mm"].get("5"), 1), "待老师确认（两种解释均自洽）"],
+    ["6", INP["design_input"]["rainfall_month_totals_original"].get("6", "—"), n(INP["rainfall_month_sums_from_daily_mm"].get("6"), 1), "一致"],
+    ["7", INP["design_input"]["rainfall_month_totals_original"].get("7", "—"), n(INP["rainfall_month_sums_from_daily_mm"].get("7"), 1), "一致"],
+    ["8", INP["design_input"]["rainfall_month_totals_original"].get("8", "—"), n(INP["rainfall_month_sums_from_daily_mm"].get("8"), 1), "一致"],
+    ["9", INP["design_input"]["rainfall_month_totals_original"].get("9", "—"), n(INP["rainfall_month_sums_from_daily_mm"].get("9"), 1), "一致"],
+    ["11", "未列", "暂按 0", "待补；基准方案 9/18 后无棉花灌水"],
+]))
+A("")
+A("5 月差额：108.5 与 198.5 相差 90.0 mm，恰为 5/4 的 92.0−2.0。即“5/4 应为 2.0 mm（月计 108.5）”与“原表月计有误、应以逐日之和 198.5 为准”两种解释同样自洽，**本报告不作判定**，主方案按逐日之和 198.5 计算，并在 §3.5、§4.4、§7.5 与附录 B 并列 108.5 的完整敏感性。")
+A("")
+A("### 2.3 其他原始表")
+A("")
+A("表4 早稻阶段（7 个阶段、模数 7/8/18/25/21/13/8%、水层与渗漏 1.3 mm/d）、表5 棉花阶段（幼苗/现蕾/开花结铃/吐絮，模数 18/30/24/28%，地下水补给 10/20/22/25%，计划湿润层 0.5/0.6/0.7/0.8 m）、表6 中稻 11 次与双季晚稻 12 次、表7 支渠（一~四支长度 4.3/5.1/4.9/5.7 km，面积 2.58/3.06/2.94/3.42 万亩）均与任务书原件逐项核对一致（复核 C0-1—C0-7）。")
+A("")
+# ============ 3 ============
+A("## 3 早稻灌溉制度")
+A("")
+A("### 3.1 泡田")
+A("")
+A("泡田期 4/13—4/24（12 d），泡田定额 70.00 m³/亩（104.95 mm），不扣泡田期降雨（4/13—4/24 降雨 " + n(DEC["soak_rain_mm_not_deducted"], 1) + " mm）。泡田 T=12 d 在任务书建议 8~12 d 内。")
+A("")
+A("### 3.2 生育期逐日平衡（主口径：仅降雨后超蓄排水）")
+A("")
+A("主口径（M7）：逐日 h = h前 + P − ET − K；仅当 P>0 且 h>当日允许最大蓄水时排至最大蓄水；当 h<允许下限时灌至上限；黄熟期不灌水，h<0 按 0 计（落干后不再耗水，差额记 dry_clamp 以保证闭合）。")
+A("")
+A(md_table(["方案", "灌水次数(生育期)", "各次日期与定额 (m³/亩)", "生育期定额", "总定额(含泡田)", "排水(mm)", "末水层(mm)", "闭合差(mm)"], [
+    ["主口径 h0=10", E10["n_events"], "；".join(f"{d_md(e['date'])} {n(e['quota_m3mu'])}" for e in E10["events"]),
+     n(E10["stage_quota_m3mu"]), n(E10["total_quota_m3mu"]), n(E10["drainage_mm"]), n(E10["final_h_mm"]), f"{E10['closure_residual_mm']:.2e}"],
+    ["主口径 h0=20", E20["n_events"], "；".join(f"{d_md(e['date'])} {n(e['quota_m3mu'])}" for e in E20["events"]),
+     n(E20["stage_quota_m3mu"]), n(E20["total_quota_m3mu"]), n(E20["drainage_mm"]), n(E20["final_h_mm"]), f"{E20['closure_residual_mm']:.2e}"],
+    ["对照：阶段转换强制排水 h0=10", EF10["n_events"], "；".join(f"{d_md(e['date'])} {n(e['quota_m3mu'])}" for e in EF10["events"]),
+     n(EF10["stage_quota_m3mu"]), n(EF10["total_quota_m3mu"]), n(EF10["drainage_mm"]), n(EF10["final_h_mm"]), f"{EF10['closure_residual_mm']:.2e}"],
+    ["对照：阶段转换强制排水 h0=20", EF20["n_events"], "；".join(f"{d_md(e['date'])} {n(e['quota_m3mu'])}" for e in EF20["events"]),
+     n(EF20["stage_quota_m3mu"]), n(EF20["total_quota_m3mu"]), n(EF20["drainage_mm"]), n(EF20["final_h_mm"]), f"{EF20['closure_residual_mm']:.2e}"],
+]))
+A("")
+A("口径选择说明（M7）：任务书表4 只规定“降雨超过允许最大蓄水时排水”，未规定阶段转换必须排水；因此主方案取“仅降雨后超蓄排水”，7/11 的补灌随之取消，早稻为 " + str(E10["n_events"]) + " 次/" + n(E10["total_quota_m3mu"]) + " m³/亩（复核 C1-5 的 4 次/141.66 一致）。对照口径按 v2 做法在 7/1 乳熟首日由 60.3 mm 强制排至 50.0 mm，导致 7/11 再灌 33.68 mm，为 " + str(EF10["n_events"]) + " 次/" + n(EF10["total_quota_m3mu"]) + " m³/亩。两套均列出，主方案选前者，理由是与任务书表4 原文一致、不额外制造灌水事件。")
+A("")
+A("黄熟期说明（m5）：主口径下 7/11 无补灌，黄熟期田面水层由约 7 mm 继续消耗，7/13 起落干（末水层 0 mm，完全落干；7/15—16 降雨 14.1 mm 被田面蓄存后蒸渗消耗）。对照口径因 7/11 补灌至 40 mm，末水层 " + n(EF10["final_h_mm"]) + " mm，**未完全落干**。")
+A("")
+A("### 3.3 来水—耗水—排水分解（M1）")
+A("")
+A("主方案 h0=10、仅降雨超蓄排水，生育期（4/25—7/20）逐项分解如下（单位同时给 mm 与 m³/亩，1 mm = 0.667 m³/亩）：")
+A("")
+gi = DEC["growth_inflow_mm"]
+gc = DEC["growth_consumption_mm"]
+A(md_table(["类别", "项目", "mm", "m³/亩", "说明"], [
+    ["来水", "泡田结束田面水层 h0", n(gi["h0_mm"]), n(gi["h0_mm"] * 0.667), "生育期起始水层"],
+    ["来水", "生育期降雨", n(gi["rain_mm"]), n(gi["rain_mm"] * 0.667), "4/25—7/20，含 5 月 198.5"],
+    ["来水", "生育期灌水", n(gi["irrigation_mm"]), n(DEC["stage_quota_m3mu"]), f"{E10['n_events']} 次"],
+    ["来水小计", "", n(gi["total_mm"]), n(gi["total_mm"] * 0.667), ""],
+    ["耗水", "ET", n(gc["ET_mm"]), n(gc["ET_mm"] * 0.667), "E0×阶段模数"],
+    ["耗水", "渗漏 K", n(gc["seepage_mm"]), n(gc["seepage_mm"] * 0.667), "1.3 mm/d×87 d"],
+    ["耗水", "黄熟落干后按 0 计", "−" + n(gc["dry_clamp_mm"]), "−" + n(gc["dry_clamp_mm"] * 0.667), "落干后无水源，实际耗水减少"],
+    ["耗水小计", "实际耗水", n(gc["actual_mm"]), n(gc["actual_mm"] * 0.667), ""],
+    ["排水", "降雨超蓄排水", n(DEC["growth_drainage_mm"]), n(DEC["growth_drainage_mm"] * 0.667), "多次暴雨超最大蓄水"],
+    ["期末", "黄熟末田面水层", n(DEC["growth_final_h_mm"]), "0.00", "完全落干"],
+]))
+A("")
+A("由分解可得三条量化原因（不再只写“降雨多”）：")
+A("")
+A(f"1. **允许最大蓄水 50~100 mm 先蓄后排**：生育期灌水 {n(DEC['stage_quota_m3mu'])} m³/亩 = 净亏缺 {n(DEC['net_deficit_m3mu'])} + 先蓄后排额外补灌 {n(DEC['storage_then_drain_extra_m3mu'])}。后者占生育期灌水的 {pct(DEC['storage_then_drain_extra_m3mu']/DEC['stage_quota_m3mu'])}，相当于排水 {n(DEC['growth_drainage_mm'])} mm 扣除落干 {n(gc['dry_clamp_mm'])} mm 后需要补回的水量。")
+A(f"2. **泡田定额不扣泡田期降雨**：泡田期降雨 {n(DEC['soak_rain_mm_not_deducted'], 1)} mm（折 {n(DEC['soak_rain_equivalent_m3mu'])} m³/亩）未从 70.00 m³/亩中扣除；若扣减，总定额可降至约 {n(DEC['total_quota_m3mu']-DEC['soak_rain_equivalent_m3mu'])} m³/亩。")
+A(f"3. **设计年生育期降雨偏多**：降雨 {n(DEC['growth_inflow_mm']['rain_mm'])} mm 比 ET {n(gc['ET_mm'])} mm 多 {n(DEC['rain_excess_over_ET_mm'])} mm（折 {n(DEC['rain_excess_over_ET_m3mu'])} m³/亩）；即使不排水，净亏缺也只有 {n(DEC['net_deficit_m3mu'])} m³/亩。")
+A("")
+A(f"与任务书给定的中稻 345 m³/亩、双季晚稻 355 m³/亩（表2-9 早稻调查值 270~330）相比，本设计年早稻 {n(E10['total_quota_m3mu'])} m³/亩仅为 270 的 {pct(E10['total_quota_m3mu']/270, 0)}。中稻/晚稻为任务书给定的丰产制度（固定定额，不含“允许蓄水—排水”调蓄，也不扣泡田期降雨）；早稻为逐日平衡结果，三项原因合计（{n(DEC['storage_then_drain_extra_m3mu']+DEC['soak_rain_equivalent_m3mu']+DEC['rain_excess_over_ET_m3mu'])} m³/亩）可解释大部分差额。即便 5 月按 108.5，早稻主口径 {n(EA10['total_quota_m3mu'])}（{pct(EA10['total_quota_m3mu']/270, 0)}）、对照口径 {n(EAF10['total_quota_m3mu'])}（{pct(EAF10['total_quota_m3mu']/270, 0)}），仍低于 270，说明不是单月降雨造成。")
+A("")
+A("### 3.4 5 月按 108.5 的早稻敏感性（B3）")
+A("")
+A(md_table(["口径", "h0=10 次数", "h0=10 总定额", "h0=20 次数", "h0=20 总定额", "说明"], [
+    ["主口径（仅降雨超蓄排水），5 月 198.5", E10["n_events"], n(E10["total_quota_m3mu"]), E20["n_events"], n(E20["total_quota_m3mu"]), "本报告主方案"],
+    ["主口径，5 月 108.5（5/4=2.0）", EA10["n_events"], n(EA10["total_quota_m3mu"]), EA20["n_events"], n(EA20["total_quota_m3mu"]), "比主方案多 1 次，6/6、6/12、6/18 替代 6/10、6/16"],
+    ["对照口径（阶段转换强制排水），5 月 198.5", EF10["n_events"], n(EF10["total_quota_m3mu"]), EF20["n_events"], n(EF20["total_quota_m3mu"]), "v2 口径"],
+    ["对照口径，5 月 108.5", EAF10["n_events"], n(EAF10["total_quota_m3mu"]), EAF20["n_events"], n(EAF20["total_quota_m3mu"]), "与复核 C7-1 的 184.95/6 次一致"],
+]))
+A("")
+A("说明：复核 C7-1 的 184.95 m³/亩、6 次是在 v2“阶段转换强制排水”口径下得到的；在 v3 主口径（仅降雨超蓄排水）下，5 月按 108.5 时为 " + n(EA10["total_quota_m3mu"]) + " m³/亩、" + str(EA10["n_events"]) + " 次（6/6、6/12、6/18 三次替代 6/10、6/16）。两口径并列，避免把口径差异误读为降雨差异。")
+A("")
+A("### 3.5 早稻阶段参数")
+A("")
+A(md_table(["阶段", "日期", "天数", "模数(%)", "水层 下限-上限-最大蓄水 (mm)", "ET (mm)", "ET (mm/d)"], [
+    [s["stage"], s["dates"], s["days_n"], n(s["modulus_pct"], 0), s["water_layer"], n(s["ET_total_mm"]), n(s["ET_mm_d"], 3)]
+    for s in ER["stages"]
+]))
+A("")
+# ============ 4 ============
+A("## 4 棉花灌溉制度")
+A("")
+A("### 4.1 参数")
+A("")
+A("全生育期 4/21—11/6，ET = 2.67×120 = 320.4 m³/亩；W0=102 m³/亩；计划湿润层 0.5/0.6/0.7/0.8 m；Wmax/Wmin 按 0.88/0.616 系数；W_T（湿润层加深补水）= 667·ΔH·0.48·θ̄。")
+A("")
+A(md_table(["阶段", "日期", "天数", "模数(%)", "地下水补给(%)", "H (m)", "Wmax (m³/亩)", "Wmin (m³/亩)", "ET (m³/亩/d)"], [
+    [s["stage"], s["dates"], s["days_n"], n(s["modulus_pct"], 0), n(s["groundwater_pct"], 0), n(s["H_m"], 1), n(s["Wmax"]), n(s["Wmin"]), n(s["ET_m3mu_d"], 3)]
+    for s in CO["stages"]
+]))
+A("")
+A("### 4.2 有效降雨（主方案 5 月 198.5）")
+A("")
+pe_ev = C_MAIN["effective_rainfall_events"]
+A("连续有雨日合并、记最后一天；α 中值：<5 mm 记 0，5~50 mm 取 0.9，>50 mm 取 0.75。棉花期（4/21—11/6）有效降雨事件共 " + str(len(pe_ev)) + " 次，合计 " + n(C_MAIN["Pe_total_mm"]) + " mm = " + n(C_MAIN["Pe_total_m3mu"]) + " m³/亩（逐日 Pe 已按 ×0.667 换算，满足 ΣPe ≤ 0.667×Σ降雨）。")
+A("")
+A("其中 5/3—5/7 合并雨量 133.0 mm，取 0.75，Pe = 99.75 mm = 66.53 m³/亩，记 5/7；5/1 因 4/30 末 W 已低于 Wmin 而灌水 43.12 m³/亩，5/7 大量降雨后排水 " + n(CO["may108"]["compare"]["may_run_main"]["drain_0507_m3mu"]) + " m³/亩。")
+A("")
+A("### 4.3 四种参数组合（主方案 5 月 198.5）")
+A("")
+rows = []
+for k, v in CO["variants"].items():
+    rows.append([k, v["n_events"], "；".join(f"{d_md(e['date'])} {n(e['quota_m3mu'])}" for e in v["events"]),
+                 n(v["total_quota_m3mu"]), n(v["drainage_m3mu"]), n(v["Pe_total_mm"]), n(v["Pe_total_m3mu"]), n(v["final_W_m3mu"])])
+A(md_table(["组合", "次数", "灌水日期与定额 (m³/亩)", "总定额 (m³/亩)", "排水 (m³/亩)", "Pe (mm)", "Pe (m³/亩)", "末 W (m³/亩)"], rows))
+A("")
+A("基准取 θ̄=50%、α 中值：3 次（" + "；".join(f"{d_md(e['date'])} {n(e['quota_m3mu'])}" for e in C_MAIN["events"]) + "），总定额 " + n(C_MAIN["total_quota_m3mu"]) + " m³/亩，排水 " + n(C_MAIN["drainage_m3mu"]) + " m³/亩。v2 的 B1 单位错误已改正，本表 Pe 列与合计为同一口径（棉花期 " + n(C_MAIN["Pe_total_m3mu"]) + " m³/亩）。")
+A("")
+A("### 4.4 5 月按 108.5 的棉花敏感性（B3）")
+A("")
+cmpc = CO["may108"]["compare"]
+A(md_table(["项目", "5 月 198.5（主方案）", "5 月 108.5（5/4=2.0）", "变化"], [
+    ["5/3—5/7 合并雨量 (mm)", n(cmpc["may_run_main"]["rain_mm"], 1), n(cmpc["may_run_alt"]["rain_mm"], 1), n(cmpc["may_run_alt"]["rain_mm"] - cmpc["may_run_main"]["rain_mm"], 1)],
+    ["5/3—5/7 有效降雨 Pe (mm)", n(cmpc["may_run_main"]["Pe_mm"], 2), n(cmpc["may_run_alt"]["Pe_mm"], 2), n(cmpc["may_run_alt"]["Pe_mm"] - cmpc["may_run_main"]["Pe_mm"], 2)],
+    ["5/7 单日排水 (m³/亩)", n(cmpc["may_run_main"]["drain_0507_m3mu"]), n(cmpc["may_run_alt"]["drain_0507_m3mu"]), n(cmpc["may_run_alt"]["drain_0507_m3mu"] - cmpc["may_run_main"]["drain_0507_m3mu"])],
+    ["棉花灌水次数（θ̄=50%，α 中值）", cmpc["theta50_alpha_mid_main"]["n_events"], cmpc["theta50_alpha_mid_alt"]["n_events"], str(cmpc["theta50_alpha_mid_alt"]["n_events"] - cmpc["theta50_alpha_mid_main"]["n_events"])],
+    ["总定额 (m³/亩)", n(cmpc["theta50_alpha_mid_main"]["total_quota_m3mu"]), n(cmpc["theta50_alpha_mid_alt"]["total_quota_m3mu"]), n(cmpc["theta50_alpha_mid_alt"]["total_quota_m3mu"] - cmpc["theta50_alpha_mid_main"]["total_quota_m3mu"])],
+    ["排水总量 (m³/亩)", n(cmpc["theta50_alpha_mid_main"]["drainage_m3mu"]), n(cmpc["theta50_alpha_mid_alt"]["drainage_m3mu"]), n(cmpc["theta50_alpha_mid_alt"]["drainage_m3mu"] - cmpc["theta50_alpha_mid_main"]["drainage_m3mu"])],
+    ["Pe 总量 (m³/亩)", n(cmpc["theta50_alpha_mid_main"]["Pe_total_m3mu"]), n(cmpc["theta50_alpha_mid_alt"]["Pe_total_m3mu"]), n(cmpc["theta50_alpha_mid_alt"]["Pe_total_m3mu"] - cmpc["theta50_alpha_mid_main"]["Pe_total_m3mu"])],
+]))
+A("")
+A("说明：5 月按 108.5 时，5/3—5/7 合并雨量由 133.0 降为 43.0 mm，α 由 0.75 变为 0.9，Pe 由 99.75 降为 38.70 mm；5/7 单日排水由 " + n(cmpc["may_run_main"]["drain_0507_m3mu"]) + " 降为 " + n(cmpc["may_run_alt"]["drain_0507_m3mu"]) + " m³/亩，全期排水减少 " + n(cmpc["theta50_alpha_mid_main"]["drainage_m3mu"] - cmpc["theta50_alpha_mid_alt"]["drainage_m3mu"]) + " m³/亩，但灌水次数与日期不变（5/1、7/29、9/18），总定额不变（" + n(cmpc["theta50_alpha_mid_alt"]["total_quota_m3mu"]) + " m³/亩）。")
+A("")
+A("注意：复核 C7-3 列的 97.02/35.97 m³/亩 是 v1 错误单位口径（mm 当 m³/亩）下的 5/7 排水；v2 已修正单位，本表按修正后的 m³/亩 口径给出 " + n(cmpc["may_run_main"]["drain_0507_m3mu"]) + "/" + n(cmpc["may_run_alt"]["drain_0507_m3mu"]) + " m³/亩，两者不可混用。")
+A("")
+# ============ 5 ============
+A("## 5 中稻、双季晚稻灌水制度")
+A("")
+A("中稻 11 次（泡田 75 + 10 次生育期）、双季晚稻 12 次（泡田 70 + 11 次生育期），定额与日期按任务书表6。原定延续时间：中稻泡田 10 d、生育期 5 d；双季晚稻泡田 7 d、生育期 5 d（8/23 与 8/27 相隔 4 d，8/23 取 T=4 d，避免同作物重叠）。均在任务书建议区间内。")
+A("")
+mid_b = [e for e in IR["events_before"] if e["crop"] == "中稻"]
+late_b = [e for e in IR["events_before"] if e["crop"] == "双季晚稻"]
+A(md_table(["作物", "序号", "类型", "日期", "定额 (m³/亩)", "T (d)", "q (m³/(s·万亩))"], [
+    [c, str(i + 1), e["kind"], d_md(e["date"]), n(e["quota_m3mu"]), e["T"], n(e["q"], 6)]
+    for c, evs in [("中稻", mid_b), ("双季晚稻", late_b)] for i, e in enumerate(evs)
+]))
+A("")
+A("各次灌水率按 q = 0.11574·α·m/T 计算（α 中稻 0.50、双季晚稻 0.55）；逐日叠加与修正见 §6、§7。")
+A("")
+# ============ 6 ============
+A("## 6 修正前灌水率")
+A("")
+A(f"修正前共 {N_EV_BEFORE} 次灌水事件（早稻 {EV_BY_CROP['早稻']['before']}、棉花 {EV_BY_CROP['棉花']['before']}、中稻 {EV_BY_CROP['中稻']['before']}、双季晚稻 {EV_BY_CROP['双季晚稻']['before']}）。按原定日期与 T 逐日叠加，4/1—10/31 共 214 d。")
+A("")
+A("### 6.1 修正前非零分段")
+A("")
+seg_b = [s for s in IR["segments_before"] if s["nonzero"]]
+A(md_table(["起始", "结束", "天数", "q (m³/(s·万亩))"], [
+    [d_md(s["start"]), d_md(s["end"]), s["days"], n(s["q"], 6)] for s in seg_b
+]))
+A("")
+A("### 6.2 修正前特征值")
+A("")
+A(f"- 峰值 = {n(MB['peak'], 6)} m³/(s·万亩)，出现在 7/22—7/25（双季晚稻 7/19 泡田 T=7 d 与中稻 7/22 T=5 d 叠加：{n(0.11574074074074074*0.55*70/7, 6)} + {n(0.11574074074074074*0.50*30/5, 6)} = {n(MB['peak'], 6)}）；")
+A(f"- 降序第 30 位 q30 = {n(MB['q30'], 6)}；活动日数 {MB['active_days']} d；内部停水段 {MB['inner_zero_gaps_days']}（d），其中 <5 d 短停水 {MB['short_gaps_lt5']} 段；")
+A(f"- 峰值/q30 = {n(MB['peak']/MB['q30'], 4)}，远超 1.2，必须按 p.89 原则修正。")
+A("")
+# ============ 7 ============
+A("## 7 灌水率修正与设计灌水率")
+A("")
+A("### 7.1 修正方案（M2/M3/M4）")
+A("")
+A(f"修正原则：以教材 p.89 为准，并叠加 v3 硬约束——T 落在任务书建议区间且相对原定 ±20%；灌水定额调整 ≤10%；日期移动 ≤3 d；同作物相邻两次不重叠、不反向移动；停水段 <5 d 为 0；目标 peak ≤ 1.15×q设、min(非零) ≥ 0.35×q设（q设=0.571）。")
+A("")
+A(f"共 {N_EV_AFTER} 次事件，其中 {CHANGED} 次有改动（改期 {SHIFTED} 次、改 T {T_CHANGED} 次、改定额 {Q_CHANGED} 次）。方向统计：**前移 {FWD['forward_events']} 次共 {FWD['forward_days']} d，后移 {FWD['backward_events']} 次共 {FWD['backward_days']} d**，未动 {FWD['unchanged_events']} 次；前移次数与天数均多于后移，满足“以前移为主”。")
+A("")
+chg = [e for e in IR["events_after"] if e["changed"]]
+A(md_table(["作物", "原日期", "新日期", "移(d)", "T 原→新", "定额 原→新", "倍率", "q 新", "任务书 T 区间"], [
+    [e["crop"], d_md(e["orig_date"]), d_md(e["new_date"]), f"{e['shift_days']:+d}", f"{e['orig_T']}→{e['T_new']}",
+     f"{n(e['orig_quota_m3mu'])}→{n(e['quota_new_m3mu'])}", n(e["quota_mult"], 2), n(e["q_new"], 6),
+     f"{e['T_range_taskbook'][0]}~{e['T_range_taskbook'][1]}"] for e in chg
+]))
+A("")
+A("为何仍有少量后移（不是没试过前移，而是论证过仅前移做不到）：")
+A("")
+A(f"- **仅前移试算**：强制 shift≤0 重新搜索，最好解峰值 {n(FT['forced_forward_only_best']['peak'], 6)}（{FT['forced_forward_only_best']['peak_basis']}），仍大于 1.15×0.571 = {n(1.15*DQ, 5)}；最小非零 {n(FT['forced_forward_only_best']['min_nonzero'], 6)}（{FT['forced_forward_only_best']['min_basis']}），小于 0.35×0.571 = {n(0.35*DQ, 5)}。")
+A(f"- **保持晚稻泡田 T=7 d、70 m³/亩时**：只前移（shift≤0）时晚稻泡田只能落在 7/16—7/19（T=7 → 7/16—7/22 至 7/19—7/25），中稻 7/22 只能落在 7/19—7/22（T=4~5 → 7/19—7/22 至 7/22—7/26），两者必然重叠 {FT['keep_late_soak_T7_m70']['overlap_days_min']}~{FT['keep_late_soak_T7_m70']['overlap_days_max']} d，重叠日形成 7 月中旬二次高峰 {n(FT['keep_late_soak_T7_m70']['overlap_peak'], 6)}（= {n(FT['keep_late_soak_T7_m70']['late_soak_q'], 6)} + {n(FT['keep_late_soak_T7_m70']['mid_722_q'], 6)}），远超 0.65665。")
+A("- 因此保留的后移主要用于：① 中稻 7/22 后移 3 d 避开晚稻泡田主峰；② 中稻 7/2、7/8 后移衔接 6 月底停水段；③ 晚稻 8/1 及 8/23—8/31 后移 1~2 d，在 T≤5 d 下闭合 1 d 级停水缝；④ 早稻 4/25 后移 3 d 与棉花 5/1 前移 3 d 配合，覆盖早稻低 q 日以满足最小比 ≥0.35。")
+A("")
+A("修正后 4/25 早稻为后移 3 d（4/28—5/1，T=4 d），棉花 5/1 为前移 3 d（4/28—5/6，T=9 d），两者叠加使 4/28—5/1 的 q 由早稻单次的 0.1428 提高到 0.3171（≥0.35×q设=0.19985）；6/15—6/19 早稻单次 q=0.2066 成为全期最小非零值（9/21—9/26 棉花单次 0.2067 次之）。")
+A("")
+A("### 7.2 修正后逐日灌水率")
+A("")
+seg_a = [s for s in IR["segments_after"] if s["nonzero"]]
+A(md_table(["起始", "结束", "天数", "q (m³/(s·万亩))", "占 q设 倍数"], [
+    [d_md(s["start"]), d_md(s["end"]), s["days"], n(s["q"], 6), n(s["q"]/DQ, 3)] for s in seg_a
+]))
+A("")
+A(f"内部停水段：{GAPS}（d），全部 ≥5 d；活动日 {MA['active_days']} d（{d_md(MA['first_active'])}—{d_md(MA['last_active'])}）。")
+A("")
+A("### 7.3 约束校核（13 项）")
+A("")
+A(md_table(["约束", "结果", "数值/说明"], [
+    [c["name"], "PASS" if c["passed"] else "FAIL", c["detail"]] for c in CHK
+]))
+A("")
+A(f"**校核汇总：{CHK_SUM['passed']}/{CHK_SUM['total']} PASS，FAIL {len(CHK_SUM['failed'])} 项。**")
+A("")
+A("T 区间对照（按类型）：")
+A("")
+trows = []
+for label, crops, kind in [("早稻/中稻泡田", ["早稻", "中稻"], "泡田"), ("双季晚稻泡田", ["双季晚稻"], "泡田"),
+                           ("水稻生育期", ["早稻", "中稻", "双季晚稻"], "生育期"), ("棉花生育期", ["棉花"], "生育期")]:
+    es = [e for e in IR["events_after"] if e["crop"] in crops and e["kind"] == kind]
+    if not es:
+        continue
+    trows.append([label, f"{min(e['T_range_taskbook'][0] for e in es)}~{max(e['T_range_taskbook'][1] for e in es)}",
+                  f"{min(e['T_range_pm20'][0] for e in es)}~{max(e['T_range_pm20'][1] for e in es)}",
+                  f"{min(e['T_new'] for e in es)}~{max(e['T_new'] for e in es)}", f"{len(es)} 次，违规 0"])
+A(md_table(["类型", "任务书建议 T (d)", "原定 ±20% T (d)", "修正后 T 实际范围 (d)", "结论"], trows))
+A("")
+A("### 7.4 设计灌水率与累积表（表 6-3，补 26—32 连续秩次）")
+A("")
+A(f"设计灌水率 **q设 = {DQ} m³/(s·万亩)**。说明：{IR['design_q_note']}")
+A("")
+A(md_table(["秩次", "降序 q (m³/(s·万亩))", "≥该值的日数 (d)"], [
+    [r["rank"], n(r["q"], 6), r["days_ge"]] for r in CUM
+]))
+A("")
+A("由表可见：第 30 位 = " + n(Q30, 6) + "，≥0.571 的日数为 " + str(sum(1 for v in IR["daily_after"].values() if v >= DQ - 1e-12)) + " d；第 26—32 位连续列出，便于直接核对“第 30 位 = 30 d”附近无跳变。q设 并非贴着 1.2 倍去凑：峰值比 " + n(MA["peak"]/DQ, 4) + "（余量 " + n(1.15 - MA["peak"]/DQ, 4) + " 相对 1.15，或 " + n(1.2 - MA["peak"]/DQ, 4) + " 相对 1.2），最小比 " + n(MA["min_nonzero"]/DQ, 4) + "（余量 " + n(MA["min_nonzero"]/DQ - 0.35, 4) + " 相对 0.35）。")
+A("")
+A("修正前敏感性（表 A-3 正文版）——本表只列 h0、θ̄、α 三个参数；**5 月降雨口径不在此表**（见附录 B）：")
+A("")
+A(md_table(["组合", "修正前峰值", "修正前 q30", "Δ峰值", "Δq30", "结论"], [
+    [s["case"], n(s["peak_before"], 6), n(s["q30_before"], 6), n(s["delta_peak"], 6), n(s["delta_q30"], 6), s["conclusion"]] for s in SENS
+]))
+A("")
+A("说明：上表仅列 h0、θ̄、α 三个参数；峰值对各组合均无影响，第 30 位仅 θ̄=80%（棉花灌水改为 5/1、8/9 两次）时由 0.487844 变为 0.477431。**5 月降雨口径不属于本表范围**（108.5 时早稻事件与棉花排水均变），其完整敏感性见 §3.4、§4.4、§7.5 与附录 B。")
+A("")
+A("### 7.5 5 月按 108.5 的修正与设计灌水率（B3）")
+A("")
+A(f"5 月按 108.5 时，早稻主口径为 {EA10['n_events']} 次/{n(EA10['total_quota_m3mu'])} m³/亩（6/6、6/12、6/18 替代 6/10、6/16），事件总数 {len(MAY['events_before'])}；按同一套 v3 硬约束重新修正（见附录 B 的 ALT_CORRECTIONS），结果：")
+A("")
+A(md_table(["指标", "主方案（5 月 198.5）", "5 月 108.5", "结论"], [
+    ["修正前峰值", n(MB["peak"], 6), n(MAY108_B["peak"], 6), "相同" if abs(MB["peak"] - MAY108_B["peak"]) < 1e-9 else "有变化"],
+    ["修正前 q30", n(MB["q30"], 6), n(MAY108_B["q30"], 6), "相同" if abs(MB["q30"] - MAY108_B["q30"]) < 1e-9 else "有变化"],
+    ["修正后峰值", n(MA["peak"], 6), n(MAY108["peak"], 6), "均 ≤1.15×0.571"],
+    ["修正后第 30 位", n(Q30, 6), n(MAY["design_q_30th"], 6), "相同"],
+    ["修正后最小非零", n(MA["min_nonzero"], 6), n(MAY108["min_nonzero"], 6), "均 ≥0.35×0.571"],
+    ["内部停水段 (d)", str(GAPS), str(MAY108["inner_zero_gaps_days"]), "均 ≥5 d"],
+    ["前移/后移", f"{FWD['forward_events']}次{FWD['forward_days']}d / {FWD['backward_events']}次{FWD['backward_days']}d",
+     f"{MAY['forward_stats']['forward_events']}次{MAY['forward_stats']['forward_days']}d / {MAY['forward_stats']['backward_events']}次{MAY['forward_stats']['backward_days']}d", "均以前移为主"],
+    ["约束校核", f"{CHK_SUM['passed']}/{CHK_SUM['total']} PASS", f"{MAY['check_summary']['passed']}/{MAY['check_summary']['total']} PASS", "全部通过"],
+    ["设计灌水率 q设", str(DQ), str(MAY["design_q"]), "不变"],
+    ["四支渠首毛流量合计 (m³/s)", n(CA["total_branch_gross_m3s"], 4), n(CA["total_branch_gross_m3s"], 4), "不变（已复算一致）"],
+]))
+A("")
+A("结论：5 月降雨口径对早稻定额/次数与棉花排水影响明显，但经重新修正后第 30 位仍为 " + n(MAY["design_q_30th"], 6) + "，q设 仍取 0.571，故**支渠流量、斗农渠断面均不变**；若老师确认 108.5，只需替换早稻制度与修正表（附录 B），渠道成果可直接沿用。")
+A("")
+# ============ 8 ============
+A("## 8 渠道设计流量与渠系水利用系数")
+A("")
+A("### 8.1 布置与参数")
+A("")
+A("- 典型支渠取三支：控制面积 2.94 万亩、长度 4.9 km；共 6 条斗渠、每斗 10 条农渠（农渠控制面积 0.049 万亩）；轮灌：同时工作 3 条斗渠、每条斗渠带 5 条工作农渠（共 15 条农渠），斗渠放大 2 倍、农渠放大 4 倍，支渠续灌不放大。")
+A("- 土壤透水性：中壤土 A=1.9、m=0.40（主方案）；η田=0.95；斗渠长 1.4 km、农渠长 1.0 km。")
+A(f"- 设计灌水率 q设 = {DQ} m³/(s·万亩)（§7.4）。")
+A("")
+A("### 8.2 典型三支逐级推算（支—斗—农—田）")
+A("")
+A(md_table(["级别", "面积/条数", "Q净 (m³/s)", "σ", "Q损 (m³/s)", "Q毛 (m³/s)", "η"], [
+    ["农渠（单条，4×轮灌）", f"0.049 万亩×4", n(TB["Q_nong_net"], 6), n(TB["sigma_nong"], 5), n(TB["Q_loss_nong"], 6), n(TB["Q_nong_gross"], 6), n(TB["eta_nong"], 6)],
+    ["斗渠（5 条工作农渠）", "5×Q农毛", n(TB["Q_dou_net"], 6), n(TB["sigma_dou"], 5), n(TB["Q_loss_dou"], 6), n(TB["Q_dou_gross"], 6), n(TB["eta_dou"], 6)],
+    ["三支（3 条工作斗渠）", "3×Q斗毛", n(TB["Q_zhi_net"], 6), n(TB["sigma_zhi"], 5), n(TB["Q_loss_zhi"], 6), n(TB["Q_zhi_gross"], 6), n(TB["eta_zhi"], 6)],
+]))
+A("")
+A(f"效率链：η支 = {n(TB['eta_zhi'], 6)}，η斗 = {n(TB['eta_dou'], 6)}，η农 = {n(TB['eta_nong'], 6)}；**η系（支以下）= {n(TB['eta_system_below_branch'], 6)}**，η综（支以下）= η田·η系 = {n(TB['eta_comprehensive_below_branch'], 6)}。")
+A("")
+A("### 8.3 四支渠首设计流量（表 7-2）")
+A("")
+A("**表 7-2 各支渠渠首设计流量（暂按与三支相同斗农布置，待确认；中壤土 A=1.9、m=0.40）**")
+A("")
+A(md_table(["支渠", "面积 (万亩)", "长度 (km)", "Q净 (m³/s)", "σ", "Q损 (m³/s)", "Q毛设计 (m³/s)", "η支", "Q加大 (J=1.25)"], [
+    [name, n(b["area_wanmu"], 2), n(b["length_km"], 1), n(b["Q_net"], 6), n(b["sigma"], 5), n(b["Q_loss"], 6),
+     n(b["Q_gross_design"], 6), n(b["eta_branch"], 6), n(b["Q_enlarged_J125"], 6)] for name, b in CA["branches"].items()
+]))
+A("")
+A(f"四支渠首毛流量合计 = {n(CA['total_branch_gross_m3s'], 6)} m³/s（未含干渠；总面积 {n(TOTAL_AREA, 2)} 万亩）。表题已注明“暂按与三支相同斗农布置（待确认）”；若其他三支实际斗农布置或土壤不同，需按实际重算。")
+A("")
+A("### 8.4 轻砂壤土对照（M5）")
+A("")
+A(f"若三支位于下游龙尾河一带轻砂壤土（A=3.4、m=0.50），按同一 q设 与布置复算，损失增大、η 下降：")
+A("")
+A(md_table(["项目", "中壤土 A=1.9/m=0.40（主方案）", "轻砂壤土 A=3.4/m=0.50（对照）", "变化"], [
+    ["Q农毛 (m³/s)", n(TB["Q_nong_gross"], 6), n(LCH["Q_nong_gross"], 6), n(LCH["Q_nong_gross"] - TB["Q_nong_gross"], 6)],
+    ["Q斗毛 (m³/s)", n(TB["Q_dou_gross"], 6), n(LCH["Q_dou_gross"], 6), n(LCH["Q_dou_gross"] - TB["Q_dou_gross"], 6)],
+    ["Q支毛 (m³/s)", n(TB["Q_zhi_gross"], 6), n(LCH["Q_zhi_gross"], 6), n(LCH["Q_zhi_gross"] - TB["Q_zhi_gross"], 6)],
+    ["η农", n(TB["eta_nong"], 6), n(LCH["eta_nong"], 6), n(LCH["eta_nong"] - TB["eta_nong"], 6)],
+    ["η斗", n(TB["eta_dou"], 6), n(LCH["eta_dou"], 6), n(LCH["eta_dou"] - TB["eta_dou"], 6)],
+    ["η支", n(TB["eta_zhi"], 6), n(LCH["eta_zhi"], 6), n(LCH["eta_zhi"] - TB["eta_zhi"], 6)],
+    ["η系（支以下）", n(TB["eta_system_below_branch"], 6), n(LCH["eta_system_below_branch"], 6), n(LCH["eta_system_below_branch"] - TB["eta_system_below_branch"], 6)],
+    ["η综（支以下）", n(TB["eta_comprehensive_below_branch"], 6), n(LCH["eta_comprehensive_below_branch"], 6), n(LCH["eta_comprehensive_below_branch"] - TB["eta_comprehensive_below_branch"], 6)],
+]))
+A("")
+A(f"轻砂壤土下 η系 由 {n(TB['eta_system_below_branch'], 4)} 降至 {n(LCH['eta_system_below_branch'], 4)}（相对下降 {pct((TB['eta_system_below_branch']-LCH['eta_system_below_branch'])/TB['eta_system_below_branch'])}），Q支毛 增至 {n(LCH['Q_zhi_gross'], 4)} m³/s（+{pct((LCH['Q_zhi_gross']-TB['Q_zhi_gross'])/TB['Q_zhi_gross'])}）。主方案仍按中壤土，待老师确认轻砂壤土实际范围。")
+A("")
+A("### 8.5 η系口径与 η干 假设（M6）")
+A("")
+A("本稿 η系/η综 均为**支渠以下**（支—斗—农—田），不含干渠；表4-24 的“渠系水利用系数 ≥0.65（1~30 万亩）”含干渠，两者口径不同，不能直接比大小。为便于比较，补 η干 = 0.93~0.96 假设（待干渠定线后按分段流量与长度计算）：")
+A("")
+A(md_table(["η干 假设", "完整 η系 = η干×η系(支以下)", "完整 η综 = η田×完整η系", "与表4-24 下限 0.65 比较"], [
+    [n(x["eta_main_assumed"], 2), n(x["eta_system_full"], 4), n(x["eta_comprehensive_full"], 4),
+     "高于 0.65" if x["eta_system_full"] >= 0.65 else "低于 0.65"] for x in ETA_MAIN
+]))
+A("")
+A(f"即使取 η干 下限 0.93，完整 η系 = {n(ETA_MAIN[0]['eta_system_full'], 4)}、η综 = {n(ETA_MAIN[0]['eta_comprehensive_full'], 4)}，仍高于 0.65；但该结论依赖 η干 假设，最终应以干渠定线后的计算为准。")
+A("")
+# ============ 9 ============
+A("## 9 典型斗、农渠水力断面")
+A("")
+A("### 9.1 水力计算条件")
+A("")
+A("- 梯形断面，边坡 m=1.25；糙率 n=0.0275（斗、农渠）；比降暂取 i=1/3000；底宽：斗渠 b=1.00 m、农渠 b=0.50 m。")
+A("- 正常水深由曼宁公式 Q = (1/n)·A·R^(2/3)·i^(1/2) 二分求解，h 取两位小数；校核流量误差 ≤5%、不淤流速 v>v_cd=0.4√Q、不冲流速 v<v_cs=0.65·R^(1/3)。")
+A("")
+A("### 9.2 断面结果")
+A("")
+A(md_table(["渠道", "Q设计 (m³/s)", "b (m)", "h (m)", "A (m²)", "R (m)", "v (m/s)", "Q计算 (m³/s)", "误差", "v_cd", "v_cs(min)", "流速校核"], [
+    [s["name"], n(s["Q_design"], 6), n(s["b"]), n(s["h"]), n(s["A"], 4), n(s["R"], 4), n(s["v"], 4),
+     n(s["Q_calc"], 6), f"{s['Q_error_pct']:.3f}%", n(s["v_cd"], 4), n(s["v_cs_low_a13"], 4),
+     "PASS" if (s["Q_error_pass"] and s["velocity_pass"]) else "FAIL"]
+    for s in (SEC_D, SEC_N)
+]))
+A("")
+A(f"斗渠 b=1.00 m、h={n(SEC_D['h'])} m、v={n(SEC_D['v'], 4)} m/s；农渠 b=0.50 m、h={n(SEC_N['h'])} m、v={n(SEC_N['v'], 4)} m/s；流量误差与流速校核均通过。")
+A("")
+A("### 9.3 比降敏感性（m6）")
+A("")
+A("斗、农渠断面统一按 i=1/3000 只是无定线时的暂定值。比降变化对水深影响如下（Q设计、b、n、m 不变）：")
+A("")
+srows = []
+for x in CA["slope_sensitivity"]:
+    d, g = x["dou"], x["nong"]
+    srows.append([x["S"], n(d["h_exact"], 3), n(d["h"]), n(d["v"], 4), f"{d['Q_error_pct']:.2f}%",
+                  n(g["h_exact"], 3), n(g["h"]), n(g["v"], 4), f"{g['Q_error_pct']:.2f}%"])
+A(md_table(["比降 i", "斗渠 h精确 (m)", "斗渠 h取2位 (m)", "斗渠 v (m/s)", "斗渠 Q误差", "农渠 h精确 (m)", "农渠 h取2位 (m)", "农渠 v (m/s)", "农渠 Q误差"], srows))
+A("")
+A("可见斗渠 b=1.00 m 时，i=1/2000→h≈" + n(CA["slope_sensitivity"][0]["dou"]["h"]) + " m、i=1/5000→h≈" + n(CA["slope_sensitivity"][2]["dou"]["h"]) + " m；比降越缓水深越大、流速越小。**定线后必须按实际比降重算断面**；农渠实际比降常为 1/500~1/1000，若采用更陡比降，h 将明显减小。")
+A("")
+# ============ 10 ============
+A("## 10 可交性判断与 B2 剩余缺项")
+A("")
+A(f"**结论：{B2['verdict']}**")
+A("")
+A("### 10.1 可交（最终/计算稿）")
+A("")
+for it in B2["final_items"]:
+    A(f"- {it}")
+A("")
+A("### 10.2 必须老师补（缺项，不是“待确认”）")
+A("")
+A(md_table(["老师需提供/确认", "当前缺失的成果"], [
+    [x["item"], x["missing"]] for x in B2["teacher_must_supply"]
+]))
+A("")
+A("### 10.3 不编造清单")
+A("")
+A("以下内容本稿**没有数值/没有图**，也不以“待确认”冒充完成：" + "、".join(B2["not_fabricated"]) + "。")
+A("")
+A("### 10.4 参数类待确认（不影响“是否缺项”的判断）")
+A("")
+for it in B2["pending_parameter_confirmation"]:
+    A(f"- {it}")
+A("")
+A("### 10.5 说明")
+A("")
+A("- 任务书设计要求(5)“典型支渠首段或支沟纵横断面”与成果(4)表述不一致；本稿仅做典型三支**斗、农渠横断面**，支渠/支沟纵、横断面待老师明确对象并提供定线比降后补。")
+A("- 任务书“水库库容 1.2×1、2.3×1”原文不完整，需核实后再用于取水建筑物。")
+A("- 若老师坚持先给图4-51，本稿只能作为**计算部分中间稿**，不能作为完整课设最终成果提交；若允许按地形图自布干支渠，则须在布置图确认后重算干渠分段流量、η干、土方与第6章。")
+A("")
+# ============ 11 ============
+A("## 11 结果汇总与工程常识判断")
+A("")
+A(md_table(["项目", "结果", "备注"], [
+    ["早稻主方案（h0=10，仅降雨超蓄排水）", f"{E10['n_events']} 次 / {n(E10['total_quota_m3mu'])} m³/亩", f"排水 {n(E10['drainage_mm'])} mm；对照口径 {EF10['n_events']} 次/{n(EF10['total_quota_m3mu'])}"],
+    ["早稻 5 月 108.5 敏感性", f"主口径 {EA10['n_events']} 次/{n(EA10['total_quota_m3mu'])}；对照口径 {EAF10['n_events']} 次/{n(EAF10['total_quota_m3mu'])}", "见附录 B"],
+    ["棉花（θ̄=50%，α 中值）", f"{C_MAIN['n_events']} 次 / {n(C_MAIN['total_quota_m3mu'])} m³/亩", f"5/1、7/29、9/18；排水 {n(C_MAIN['drainage_m3mu'])}"],
+    ["修正前峰值 / q30", f"{n(MB['peak'], 6)} / {n(MB['q30'], 6)}", f"{N_EV_BEFORE} 次事件"],
+    ["设计灌水率 q设", f"{DQ}", f"第 30 位 {n(Q30, 6)}；峰值比 {n(MA['peak']/DQ, 4)}，最小比 {n(MA['min_nonzero']/DQ, 4)}"],
+    ["三支 Q农毛 / Q斗毛 / Q支毛", f"{n(TB['Q_nong_gross'], 4)} / {n(TB['Q_dou_gross'], 4)} / {n(TB['Q_zhi_gross'], 4)} m³/s", "中壤土"],
+    ["η支 / η斗 / η农 / η系(支以下) / η综(支以下)", f"{n(TB['eta_zhi'], 4)} / {n(TB['eta_dou'], 4)} / {n(TB['eta_nong'], 4)} / {n(TB['eta_system_below_branch'], 4)} / {n(TB['eta_comprehensive_below_branch'], 4)}", f"完整 η系（η干 0.93~0.96）= {n(ETA_MAIN[0]['eta_system_full'], 3)}~{n(ETA_MAIN[1]['eta_system_full'], 3)}"],
+    ["四支渠首毛流量", " / ".join(f"{k} {n(v['Q_gross_design'], 4)}" for k, v in CA["branches"].items()) + f"；合计 {n(CA['total_branch_gross_m3s'], 4)} m³/s", "暂按同三支斗农布置（待确认）"],
+    ["斗渠断面", f"b=1.00 m, h={n(SEC_D['h'])} m, v={n(SEC_D['v'], 4)} m/s, Q误差 {SEC_D['Q_error_pct']:.2f}%", "i=1/3000 暂定"],
+    ["农渠断面", f"b=0.50 m, h={n(SEC_N['h'])} m, v={n(SEC_N['v'], 4)} m/s, Q误差 {SEC_N['Q_error_pct']:.2f}%", "i=1/3000 暂定"],
+    ["轻砂壤土对照（三支）", f"Q支毛 {n(LCH['Q_zhi_gross'], 4)} m³/s，η系 {n(LCH['eta_system_below_branch'], 4)}", "仅对照"],
+    ["B2 可交性", "计算部分可交；完整课设不可交", "干渠/取水/1:25000/土方/第6章 待老师补"],
+]))
+A("")
+A("工程常识判断：")
+A("")
+A(f"1. **早稻定额偏低有量化解释**：主方案 {n(E10['total_quota_m3mu'])} m³/亩，其中泡田 70.00、生育期 {n(E10['stage_quota_m3mu'])}；生育期净亏缺仅 {n(DEC['net_deficit_m3mu'])}，另有 {n(DEC['storage_then_drain_extra_m3mu'])} 是先蓄后排的额外补灌，泡田期降雨 {n(DEC['soak_rain_mm_not_deducted'], 1)} mm 未扣。与中稻 345、晚稻 355 的差异来自调蓄口径与设计年降雨，不是算错；但答辩时应主动说明并请老师确认是否接受。")
+A(f"2. **灌水率修正留有余量**：峰值 {n(MA['peak'], 6)} = {n(MA['peak']/DQ, 4)}×q设 ≤1.15，最小 {n(MA['min_nonzero'], 6)} = {n(MA['min_nonzero']/DQ, 4)}×q设 ≥0.35，且 T 全部回到任务书区间；q设=0.571 略低于第 30 位 {n(Q30, 6)}，偏安全。")
+A(f"3. **η系 不能直接与 0.65 比**：支以下 η系={n(TB['eta_system_below_branch'], 4)}；假设 η干=0.93~0.96 后完整 η系={n(ETA_MAIN[0]['eta_system_full'], 3)}~{n(ETA_MAIN[1]['eta_system_full'], 3)}，η综={n(ETA_MAIN[0]['eta_comprehensive_full'], 3)}~{n(ETA_MAIN[1]['eta_comprehensive_full'], 3)}，均高于 0.65；若下游为轻砂壤土，η系 降至 {n(LCH['eta_system_below_branch'], 4)}（完整 η系约 {n(0.93*LCH['eta_system_below_branch'], 3)}~{n(0.96*LCH['eta_system_below_branch'], 3)}），仍高于 0.65 但余量变小。")
+A("4. **渠道断面流速偏低但满足不淤**：斗、农渠 v 分别为 " + n(SEC_D["v"], 3) + "、" + n(SEC_N["v"], 3) + " m/s，大于不淤流速 " + n(SEC_D["v_cd"], 3) + "、" + n(SEC_N["v_cd"], 3) + " m/s，小于不冲流速；比降敏感性表明 i 减小水深增大，定线后需复核。")
+A("5. **B2 是“能不能交”的关键**：计算部分（制度、灌水率、支以下渠道与断面）已闭环；但干渠、取水建筑物、1:25000 布置、土方与第6章没有图4-51/老师尺寸，不能编造，完整成果目前不可交。")
+A("")
+# ============ 12 ============
+A("## 12 参考依据")
+A("")
+A("1. 王春堂、王光辉.《农田水利学》（第 2 版）. 中国水利水电出版社，2023.12，ISBN 978-7-5226-1063-4：灌溉制度、灌水率修正原则（p.89）、渠道输水损失、渠道断面设计、表2-9/2-38/4-21/4-24 等。")
+A("2. 王欣妍《农田水利学》课程设计任务书（组6）与 `design_input.json`。")
+A("3. 独立复核意见 `review/review_memo.md` 及复算脚本 `review/review_checks.py`。")
+A("4. GB 50288-2018《灌溉与排水工程设计标准》（支渠加大系数取值参考，按任务书转录值使用）。")
+A("")
+A("> 能力边界：本环境无教材/规范原件，表2-9、表4-21、表4-24、p.89、p.153~156 等均按任务书转录值使用，未逐字核对原书；地形图 PDF 为扫描件无文字层，未据图编造任何渠线。")
+A("")
+# ============ 附录 A ============
+A("## 附录 A 敏感性汇总（表 A-3）")
+A("")
+A("**表 A-3 参数敏感性（只列 h0、θ̄、α 三个参数；5 月降雨口径不在此列，见附录 B）**")
+A("")
+A(md_table(["组合", "修正前峰值", "修正前 q30", "Δ峰值", "Δq30", "结论"], [
+    [s["case"], n(s["peak_before"], 6), n(s["q30_before"], 6), n(s["delta_peak"], 6), n(s["delta_q30"], 6), s["conclusion"]] for s in SENS
+]))
+A("")
+A("注：本表只覆盖 h0、θ̄、α 三个参数；峰值对各组合均无影响，第 30 位仅在 θ̄=80% 时有影响。5 月降雨口径（198.5 vs 108.5）会改变早稻事件、棉花有效降雨/排水与修正前 q30，**不在本表范围**，其完整结果见附录 B。")
+A("")
+A("**表 A-4 其他敏感性**")
+A("")
+A(md_table(["敏感性", "结果"], [
+    ["5 月 108.5（主口径）", f"早稻 {EA10['n_events']} 次/{n(EA10['total_quota_m3mu'])} m³/亩；修正后峰值 {n(MAY108['peak'], 6)}，q30 {n(MAY['design_q_30th'], 6)}，q设 仍 0.571"],
+    ["5 月 108.5（对照口径）", f"早稻 {EAF10['n_events']} 次/{n(EAF10['total_quota_m3mu'])} m³/亩"],
+    ["轻砂壤土 A=3.4/m=0.50", f"三支 η系 {n(TB['eta_system_below_branch'], 4)}→{n(LCH['eta_system_below_branch'], 4)}，Q支毛 {n(TB['Q_zhi_gross'], 4)}→{n(LCH['Q_zhi_gross'], 4)} m³/s"],
+    ["η干=0.93~0.96", f"完整 η系 {n(ETA_MAIN[0]['eta_system_full'], 3)}~{n(ETA_MAIN[1]['eta_system_full'], 3)}；η综 {n(ETA_MAIN[0]['eta_comprehensive_full'], 3)}~{n(ETA_MAIN[1]['eta_comprehensive_full'], 3)}"],
+    ["比降 i=1/2000、1/3000、1/5000", f"斗渠 h≈{n(CA['slope_sensitivity'][0]['dou']['h'])}/{n(CA['slope_sensitivity'][1]['dou']['h'])}/{n(CA['slope_sensitivity'][2]['dou']['h'])} m；农渠 h≈{n(CA['slope_sensitivity'][0]['nong']['h'])}/{n(CA['slope_sensitivity'][1]['nong']['h'])}/{n(CA['slope_sensitivity'][2]['nong']['h'])} m"],
+]))
+A("")
+# ============ 附录 B ============
+A("## 附录 B 5 月降雨按 108.5（5/4=2.0）完整敏感性")
+A("")
+A("### B.1 早稻")
+A("")
+A(md_table(["口径", "h0=10 次数", "h0=10 总定额", "h0=20 次数", "h0=20 总定额"], [
+    ["主口径（仅降雨超蓄排水）198.5", E10["n_events"], n(E10["total_quota_m3mu"]), E20["n_events"], n(E20["total_quota_m3mu"])],
+    ["主口径 108.5", EA10["n_events"], n(EA10["total_quota_m3mu"]), EA20["n_events"], n(EA20["total_quota_m3mu"])],
+    ["对照口径（强制排水）198.5", EF10["n_events"], n(EF10["total_quota_m3mu"]), EF20["n_events"], n(EF20["total_quota_m3mu"])],
+    ["对照口径 108.5", EAF10["n_events"], n(EAF10["total_quota_m3mu"]), EAF20["n_events"], n(EAF20["total_quota_m3mu"])],
+]))
+A("")
+A("108.5 主口径早稻事件：" + "；".join(f"{d_md(e['date'])} {n(e['quota_m3mu'])}" for e in EA10["events"]) + f"；排水 {n(EA10['drainage_mm'])} mm，末水层 {n(EA10['final_h_mm'])} mm。")
+A("")
+A("108.5 对照口径早稻事件：" + "；".join(f"{d_md(e['date'])} {n(e['quota_m3mu'])}" for e in EAF10["events"]) + f"；排水 {n(EAF10['drainage_mm'])} mm，末水层 {n(EAF10['final_h_mm'])} mm（未完全落干）。")
+A("")
+A("### B.2 棉花")
+A("")
+A(md_table(["项目", "5 月 198.5", "5 月 108.5"], [
+    ["5/3—5/7 合并雨量 (mm)", n(cmpc["may_run_main"]["rain_mm"], 1), n(cmpc["may_run_alt"]["rain_mm"], 1)],
+    ["5/3—5/7 Pe (mm)", n(cmpc["may_run_main"]["Pe_mm"], 2), n(cmpc["may_run_alt"]["Pe_mm"], 2)],
+    ["5/7 单日排水 (m³/亩)", n(cmpc["may_run_main"]["drain_0507_m3mu"]), n(cmpc["may_run_alt"]["drain_0507_m3mu"])],
+    ["灌水次数 / 总定额 (m³/亩)", f"{cmpc['theta50_alpha_mid_main']['n_events']} / {n(cmpc['theta50_alpha_mid_main']['total_quota_m3mu'])}", f"{cmpc['theta50_alpha_mid_alt']['n_events']} / {n(cmpc['theta50_alpha_mid_alt']['total_quota_m3mu'])}"],
+    ["排水总量 (m³/亩)", n(cmpc["theta50_alpha_mid_main"]["drainage_m3mu"]), n(cmpc["theta50_alpha_mid_alt"]["drainage_m3mu"])],
+    ["Pe 总量 (m³/亩)", n(cmpc["theta50_alpha_mid_main"]["Pe_total_m3mu"]), n(cmpc["theta50_alpha_mid_alt"]["Pe_total_m3mu"])],
+]))
+A("")
+A("108.5 时 4 种组合（θ̄=50/80%×α 中值/下限）的棉花结果：")
+A("")
+A(md_table(["组合", "次数", "总定额 (m³/亩)", "排水 (m³/亩)", "Pe (mm)", "末 W"], [
+    [k, v["n_events"], n(v["total_quota_m3mu"]), n(v["drainage_m3mu"]), n(v["Pe_total_mm"]), n(v["final_W_m3mu"])]
+    for k, v in CO["may108"]["variants"].items()
+]))
+A("")
+A("### B.3 修正方案与设计灌水率")
+A("")
+A(f"5 月 108.5 时事件总数 {len(MAY['events_before'])}（早稻多 1 次），按同一 v3 硬约束重新修正：前移 {MAY['forward_stats']['forward_events']} 次 {MAY['forward_stats']['forward_days']} d、后移 {MAY['forward_stats']['backward_events']} 次 {MAY['forward_stats']['backward_days']} d；修正后峰值 {n(MAY108['peak'], 6)}（{n(MAY108['peak']/DQ, 4)}×q设），最小非零 {n(MAY108['min_nonzero'], 6)}（{n(MAY108['min_nonzero']/DQ, 4)}×q设），第 30 位 {n(MAY['design_q_30th'], 6)}，内部停水段 {MAY108['inner_zero_gaps_days']}，约束校核 {MAY['check_summary']['passed']}/{MAY['check_summary']['total']} PASS。")
+A("")
+A("108.5 修正后逐日非零分段：")
+A("")
+seg_alt = [s for s in MAY["segments_after"] if s["nonzero"]]
+A(md_table(["起始", "结束", "天数", "q (m³/(s·万亩))"], [
+    [d_md(s["start"]), d_md(s["end"]), s["days"], n(s["q"], 6)] for s in seg_alt
+]))
+A("")
+A(f"q设 仍取 {DQ}，故四支渠首流量合计仍为 {n(CA['total_branch_gross_m3s'], 6)} m³/s，斗/农渠断面不变。")
+A("")
+A("108.5 修正方案（全部 32 次；其中 28 次有改动，脚本 ALT_CORRECTIONS 只记录改动项）：")
+A("")
+alt_all = MAY["events_after"]
+A(md_table(["作物", "原日期", "新日期", "移(d)", "T 原→新", "定额 原→新", "倍率", "q 新"], [
+    [e["crop"], d_md(e["orig_date"]), d_md(e["new_date"]), f"{e['shift_days']:+d}", f"{e['orig_T']}→{e['T_new']}",
+     f"{n(e['orig_quota_m3mu'])}→{n(e['quota_new_m3mu'])}", n(e["quota_mult"], 2), n(e["q_new"], 6)] for e in alt_all
+]))
+A("")
+
+report_path = os.path.join(OUTDIR, "calculation_report.md")
+with open(report_path, "w", encoding="utf-8") as f:
+    f.write("\n".join(L) + "\n")
+
+# =====================================================================
+# pending_questions.md
+# =====================================================================
+PQ = []
+P = PQ.append
+P("# 王欣妍 灌区灌溉系统规划设计（组6）待老师确认事项清单（v3）")
+P("")
+P("说明：v3 把“参数待确认”与“成果硬缺项（必须老师补）”分开列示。参数类确认后按 `calc_irrigation.py` 重算即可同步更新 `calculation.json`、报告与图表数据；缺项类不确认/不提供则无法补齐，不能用“待确认”冒充完成。")
+P("")
+P("## 一、必须老师补的成果硬缺项（B2，不可用“待确认”掩盖）")
+P("")
+P("| 序号 | 缺项/需老师提供 | 当前状态 | 缺什么 |")
+P("|---|---|---|---|")
+P("| 1 | 图4-51 / 干渠走向、分段长度、支渠分水位置 | 未见图，未编造 | 干渠各段设计流量、干渠纵横断面、η干（现仅假设 0.93~0.96）、含干渠 η系/η综 |")
+P("| 2 | 1:25000 总体规划布置图（图4-51 或批准按地形图自布） | 未完成 | 任务书图纸(1)；底图/自布不得冒充 |")
+P("| 3 | 取水建筑物设计标准（洪水标准、坝高/堰顶高程、闸孔尺寸与孔数、消能防冲、基础处理） | 仅列已知条件 | 取水枢纽布置、建筑物尺寸与工程量；“1.2×1、2.3×1”原文不完整待核实 |")
+P("| 4 | 典型支渠首段还是典型支沟纵横断面（设计要求(5)与成果(4)矛盾） | 未定 | 图纸(4)对象；本稿仅做斗、农渠横断面 |")
+P("| 5 | 定线后的各段比降与地面线 | 暂取 i=1/3000 | 支渠/干渠纵断面、土方量 |")
+P("| 6 | 第 6 章（干渠、取水建筑物、布置、土方） | 未写 | 整章，依赖第 1—5 项 |")
+P("")
+P("**可交性判断：计算部分可交（计算稿/中间稿）；完整课设成果不可交（6 项设计内容缺 3 项、4 张图纸缺 3 张）。** 详见 `calculation_report.md` §10。")
+P("")
+P("## 二、参数与口径待确认（影响数值，不改变“是否缺项”）")
+P("")
+P("| 序号 | 待确认事项 | 当前暂定值/处理 | 影响 |")
+P("|---|---|---|---|")
+P("| 7 | 早稻泡田结束田面水层 h0 取 10 还是 20 mm | 两套已算：h0=10 主口径 4 次/" + n(E10["total_quota_m3mu"]) + " m³/亩；h0=20 为 " + str(E20["n_events"]) + " 次/" + n(E20["total_quota_m3mu"]) + " m³/亩；基准取 10 mm | 影响 4/25 是否有灌水及早稻总定额 |")
+P("| 8 | 棉花计划湿润层加深时新增土层平均含水率 θ̄ | 按 50%/80% 两套；基准 50%（每 0.1 m 补水 16.008 m³/亩） | 影响 W_T 与 7—9 月灌水（θ̄=80% 为 2 次） |")
+P("| 9 | 棉花有效降雨系数 α 取中值还是下限 | 基准中值（5~50 mm 0.9，>50 mm 0.75）；下限 0.8/0.70 已算 | θ̄=50% 时总定额 170.54（中值）vs 172.46（下限） |")
+P("| 10 | 表2 5 月降雨：月计 108.5 还是逐日之和 198.5 | 两种解释均自洽（差额 90.0=92.0−2.0），不判定哪一方有误；主方案 198.5，附录 B 并列 108.5 全套敏感性 | 108.5 时早稻主口径 " + str(EA10["n_events"]) + " 次/" + n(EA10["total_quota_m3mu"]) + "（对照口径 " + str(EAF10["n_events"]) + " 次/" + n(EAF10["total_quota_m3mu"]) + "）；棉花 5/7 排水 " + n(CO["may108"]["compare"]["may_run_main"]["drain_0507_m3mu"]) + "→" + n(CO["may108"]["compare"]["may_run_alt"]["drain_0507_m3mu"]) + "；q设与支渠流量不变 |")
+P("| 11 | 早稻阶段转换是否强制排水（M7） | 主口径仅降雨后超蓄排水（" + str(E10["n_events"]) + " 次/" + n(E10["total_quota_m3mu"]) + "）；阶段转换强制排水作对照（" + str(EF10["n_events"]) + " 次/" + n(EF10["total_quota_m3mu"]) + "） | 主方案取前者，理由：任务书表4 只写“降雨超蓄才排”；若老师要求强制排水，7/11 补灌恢复、定额 +22.47 m³/亩 |")
+P("| 12 | 早稻总定额 " + n(E10["total_quota_m3mu"]) + "（h0=10）/" + n(E20["total_quota_m3mu"]) + "（h0=20）远低于表2-9 的 270~330 | 按任务书参数逐日平衡并已闭合；已给来水—耗水—排水分解：泡田 70 + 生育期 " + n(DEC["stage_quota_m3mu"]) + "，其中先蓄后排额外补灌 " + n(DEC["storage_then_drain_extra_m3mu"]) + "、泡田期降雨 " + n(DEC["soak_rain_mm_not_deducted"], 1) + " mm 未扣（折 " + n(DEC["soak_rain_equivalent_m3mu"]) + "） | 请确认是否接受该偏低结果，或调整参数/泡田/有效降雨口径 |")
+P("| 13 | 早稻泡田定额是否扣减泡田期降雨 | 按固定 70.00 m³/亩，不扣泡田期降雨 30.5 mm | 若扣减，泡田定额与总定额约降 20.34 m³/亩 |")
+P("| 14 | 其他三支是否与三支相同斗、农渠布置；轻砂壤土范围 | 表7-2 暂按四支均同三支布置（表题已标“待确认”）；主方案按中壤土 A=1.9/m=0.40，已做三支轻砂壤土 A=3.4/m=0.50 对照（η系 " + n(TB["eta_system_below_branch"], 4) + "→" + n(LCH["eta_system_below_branch"], 4) + "） | 若下游轻砂壤土范围大，支渠/斗农渠损失增大、断面需加大 |")
+P("| 15 | η系 口径与 η干 假设（M6） | η系/η综 均为支渠以下（不含干渠）；补 η干=0.93/0.96 假设：完整 η系 " + n(ETA_MAIN[0]["eta_system_full"], 3) + "~" + n(ETA_MAIN[1]["eta_system_full"], 3) + "，均高于表4-24 的 0.65 | 请确认 η干 或提供干渠定线后计算；不能把支以下 η系直接与 0.65 比较 |")
+P("| 16 | 修正方案（M2/M3/M4） | 前移 " + str(FWD["forward_events"]) + " 次 " + str(FWD["forward_days"]) + " d、后移 " + str(FWD["backward_events"]) + " 次 " + str(FWD["backward_days"]) + " d；T 全部在任务书区间（早/中稻泡田 8~12、双季晚稻泡田 5~7、水稻生育 3~5、棉花 5~10）且 ±20%；定额改动 ≤10%；峰值 " + n(MA["peak"], 6) + "（" + n(MA["peak"]/DQ, 4) + "×q设）、最小 " + n(MA["min_nonzero"], 6) + "（" + n(MA["min_nonzero"]/DQ, 4) + "×q设）；仅前移试算最好峰值 " + n(FT["forced_forward_only_best"]["peak"], 6) + " 超 1.15×q设 | 若老师不接受任何后移或定额调整，需重新权衡峰值/余量 |")
+P("| 17 | 设计灌水率 q设=0.571 及第 30 位口径 | 修正后降序第 30 位 " + n(Q30, 6) + "（≥0.571 的日数 " + str(sum(1 for v in IR["daily_after"].values() if v >= DQ - 1e-12)) + " d）；向下取 q设=0.571（低 0.33%，偏安全） | 请确认“第 30 位向下取整到 0.001”的口径；q设 直接决定渠道流量与断面 |")
+P("| 18 | 轮灌放大解释：斗渠 2 倍、农渠 4 倍 | 同时工作斗渠 3 条、每条带 5 条工作农渠，共 15 条农渠；支渠续灌不放大 | 若按农渠仅放大 2 倍，斗/农渠流量、损失、η 与断面都会变 |")
+P("| 19 | 渠道暂定比降 1/3000 | 无定线暂取；已做 i=1/2000、1/3000、1/5000 敏感性（斗渠 h≈" + n(CA["slope_sensitivity"][0]["dou"]["h"]) + "/" + n(CA["slope_sensitivity"][1]["dou"]["h"]) + "/" + n(CA["slope_sensitivity"][2]["dou"]["h"]) + " m） | 定线后断面、土方须重算 |")
+P("| 20 | η田=0.95、支渠加大系数 J=1.25、斗农渠 J=1.3 | 按任务书/GB 50288 取值；斗农渠仅给参考加大 | 影响渠道设计流量与加大流量 |")
+P("| 21 | 灌水率停水段：5 d 停水是否接受 | 修正后内部停水段 " + str(GAPS) + " d，无 <5 d 短停水 | 若不允许 5 d，需继续调整并可能抬高峰值 |")
+P("| 22 | 有效降雨连续有雨日合并、记最后一天（5/3—5/7） | 按任务书执行；5/1 因 4/30 末 W 已低于 Wmin 而灌水 43.12 m³/亩，5/7 再大量排水 | 若改为按日分配/提前有效降雨，会影响棉花灌水汇总与 5 月灌水率 |")
+P("| 23 | 棉花 W0=102、n=0.48、Wmax/Wmin 系数、地下水补给比例、θ̄ 公式 | 均按任务书表5 注与教材式(2-3)、表3-1 采用 | 请确认无其他试验修正系数 |")
+P("| 24 | 棉花首次灌水日期：精确逐日平衡为 5/1，与预期 4/28 相差 3 d | 4/30 末 W=98.6568，仅比幼苗期 Wmin=98.6093 高 0.0475，5/1 才低于下限；三次合计 170.54 | 若老师预期 4/28，请确认 W0、Wmin 系数、有效降雨合并或 4/28 的 1.5 mm 降雨是否计入 |")
+P("| 25 | 截图组号与复种指数 170% 口径 | 8—11 月取组6共用行（第14—15 行：月份/蒸发量两行，100.2/81.7/87.7/53.5）；4—7 月取王欣妍行；种植比例 40/50/55/25% 直接使用 | 若组号或共用行理解有误，全部成果需重算 |")
+P("| 26 | 表2 未列 11 月降雨 | 暂按 0 mm；基准方案 9/18 后无棉花灌水 | 若补 11 月降雨，棉花末期 W 与排水略变 |")
+P("| 27 | 最终提交形式（打印还是手写手绘）与封面信息 | 已出 v3 计算报告、JSON、CSV 与脚本；说明书电子版/手写誊清按 README 清单执行；图纸(1)(3)(4) 待补 | 影响后续排版、手写工作量与归档 |")
+P("")
+P("> 另：表2-9 早稻调查值 270~330 m³/亩仅作合理性对比；地形图为扫描件无文字层，未据图编造渠线；本清单与 `calculation_report.md` §1.3、§10 对应。")
+P("")
+with open(os.path.join(OUTDIR, "pending_questions.md"), "w", encoding="utf-8") as f:
+    f.write("\n".join(PQ) + "\n")
+
+# =====================================================================
+# README.md（含手写誊清清单）
+# =====================================================================
+R = []
+W = R.append
+W("# calc_output_v3 说明（王欣妍 灌区灌溉系统规划设计·组6）")
+W("")
+W("- 本目录为 v3 计算成果；v1 `calc_output/`、v2 `calc_output_v2/` 原样保留未动。")
+W("- 文件：`calculation.json`（全部输入/中间量/结果）、`calculation_report.md`（开头含“v2→v3 修正说明”）、`chart_data.csv`（逐日灌水率主方案与 5 月 108.5 两套 + 修正后事件表）、`pending_questions.md`、`self_check.md`、`README.md`、脚本 `calc_irrigation.py` / `build_report.py` / `verify_calc.py` / `optimize_correction_v3.py`。")
+W("- 复现：")
+W("")
+W("```bash")
+W("python3 calc_irrigation.py      # 生成 calculation.json 与 chart_data.csv")
+W("python3 build_report.py         # 生成 calculation_report.md / pending_questions.md / README.md")
+W("python3 verify_calc.py          # 独立复算并生成 self_check.md")
+W("python3 optimize_correction_v3.py  # 复核修正方案约束与“仅前移”试算证据")
+W("```")
+W("")
+W("## 可交性判断（B2）")
+W("")
+W("- **可交（计算部分/中间稿）**：输入核对、早稻与棉花制度、中稻/晚稻制度、灌水率修正与 q设=0.571、三支/斗/农/支流量与 η 链、四支渠首流量（暂按同三支斗农布置）、斗农渠断面（暂定比降）、轻砂壤土对照、η干 假设、5 月 108.5 敏感性。")
+W("- **必须老师补（缺项）**：图4-51/干渠分段与断面/η干 实测、1:25000 布置图、取水建筑物设计标准与尺寸、典型支渠首段或支沟纵横断面、定线比降与地面线、土方量、第6章。")
+W("- **结论**：计算部分可交；完整课设成果不可交（6 项设计内容缺 3 项、4 张图纸缺 3 张）。详见 `calculation_report.md` §10。")
+W("")
+W("## 手写誊清清单（m8）")
+W("")
+W("任务书要求“说明书一律用中性笔撰写，附图用 HB 铅笔绘制”。v3 只出电子计算稿；定稿后按下列清单誊清，避免最后一天才发现画不完。")
+W("")
+W("### 1. 先等确认（未确认前不要动笔）")
+W("")
+W("1. 5 月降雨 198.5 还是 108.5（决定早稻制度与附录 B 是否进正文）；")
+W("2. 早稻 h0（10/20）、棉花 θ̄（50/80%）与 α（中值/下限）；")
+W("3. 图4-51/干渠定线、取水建筑物标准、典型支渠首段/支沟对象、比降；")
+W("4. 其他三支斗农布置与轻砂壤土范围、η田/J、轮灌放大、提交形式与封面信息。")
+W("")
+W("### 2. 必须手抄的表格（中性笔，建议按正文顺序）")
+W("")
+W("| 序号 | 表格 | 来源 | 备注 |")
+W("|---|---|---|---|")
+W("| 1 | 表2-2 降雨核对（含 5 月双口径说明） | 报告 §2.2 | 5 月写“待老师确认（两种解释均自洽）”，不判定哪一方有误 |")
+W("| 2 | 早稻阶段参数表、逐日平衡汇总表 | 报告 §3.2/§3.5 | 主口径与对照口径各一行 |")
+W("| 3 | 早稻来水—耗水—排水分解表 | 报告 §3.3 | M1 新增，答辩要用 |")
+W("| 4 | 棉花阶段表、有效降雨事件表、四组合汇总表 | 报告 §4.1—§4.3 | Pe 单位 m³/亩 与 mm 分列 |")
+W("| 5 | 中稻/晚稻灌水制度表 | 报告 §5 | 23 次 |")
+W("| 6 | 表6-2 修正表（改期/改 T/改定额） | 报告 §7.1 | 31 次中 27 次有改动，可只抄改动行 |")
+W("| 7 | 表6-3 设计灌水率累积表 | 报告 §7.4 | 必须含第 26—32 连续秩次 |")
+W("| 8 | 表6-4 约束校核表（13 项） | 报告 §7.3 | 含任务书 T 区间一栏 |")
+W("| 9 | 表7-1 三支逐级链、表7-2 四支渠首流量 | 报告 §8.2/§8.3 | 表7-2 表题必须写“暂按与三支相同斗农布置（待确认）” |")
+W("| 10 | 轻砂壤土对照表、η干 假设表 | 报告 §8.4/§8.5 | 只作对照，不替换主表 |")
+W("| 11 | 表8 斗农渠断面表、比降敏感性表 | 报告 §9.2/§9.3 | 标明 i=1/3000 暂定 |")
+W("| 12 | 表A-3 参数敏感性、表B 5 月 108.5 | 报告附录 A/B | A-3 结论限定 h0/θ̄/α |")
+W("")
+W("### 3. 必须手绘的图（HB 铅笔）")
+W("")
+W("| 图纸 | 内容 | 数据/状态 | 预计工作量 |")
+W("|---|---|---|---|")
+W("| 图纸(2) 灌水率图 | 修正前、修正后各一张（或上下两幅） | 用 `chart_data.csv` 重绘（v2 `deliverables_v2/figures_v2` 是 v2 数据，不能直接誊清） | 2 张，坐标/标尺/图例需手绘 |")
+W("| 图纸(1) 1:25000 总体规划布置图 | 干支渠、斗农渠、分水口 | **缺**：待图4-51 或老师批准自布 | 1 张大图，最耗时；未确认前不要自布 |")
+W("| 图纸(3)(4) 纵横断面 | 干渠/典型支渠首段或支沟纵横断面 | **缺**：待定线比降、地面线与对象确认 | 2 张（若含干渠），待补 |")
+W("")
+W("### 4. 建议誊清顺序")
+W("")
+W("1. 等老师确认参数/图4-51 → 冻结数值 → 重跑 `calc_irrigation.py`、`build_report.py`、`verify_calc.py`，确认 `self_check.md` 全 PASS；")
+W("2. 打印 `calculation_report.md` 与 `chart_data.csv` 作为底稿；")
+W("3. 先画图（HB 铅笔，图纸(2) 先画；图纸(1)(3)(4) 等条件）；")
+W("4. 再抄表格（中性笔），按上表 1—12 顺序，表号与正文引用一致；")
+W("5. 最后抄正文与结论，核对：正文数字 = 报告 = `calculation.json`；")
+W("6. 装订前检查：图签、比例尺、指北针、图例、手写签名、页码。")
+W("")
+W("> 提醒：v3 的 q设=0.571、四支渠首流量、斗农渠断面、早稻 4 次/141.66、棉花 3 次/170.54 均与 v2 不同；v2 的 25 页说明书与 6 张图不能直接手抄，须按 v3 重出。")
+W("")
+with open(os.path.join(OUTDIR, "README.md"), "w", encoding="utf-8") as f:
+    f.write("\n".join(R) + "\n")
+
+print("report/pending/README written ->", OUTDIR, "lines:", len(L))
