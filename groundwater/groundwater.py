@@ -109,6 +109,28 @@ def jacob_w(u: float) -> float:
     return -EULER_GAMMA - math.log(u)
 
 
+def jacob_drawdown_textbook(Q: float, T: float, mu: float,
+                            r: float, t: float) -> dict:
+    """教材雅柯布原式：s = 2.3Q/(4πT)·lg(2.25at/r²)，a = T/μ*。
+
+    对应《地下水利用》第 4 版第 2 章 2.2 节公式页；
+    课件标注适用范围 u 小于 0.01~0.1。
+    """
+    if not (Q > 0 and T > 0 and mu > 0 and r > 0 and t > 0):
+        raise ValueError("Q、T、μ*、r、t 均须为正数")
+    a = T / mu
+    X = 2.25 * a * t / (r * r)
+    coef = 2.3 * Q / (4.0 * math.pi * T)
+    return {
+        "a": a,
+        "u": r * r * mu / (4.0 * T * t),
+        "X": X,
+        "lgX": math.log10(X),
+        "coef": coef,
+        "s": coef * math.log10(X),
+    }
+
+
 def theis_drawdown(Q: float, T: float, S: float, r: float, t: float,
                    method: str = "exact") -> dict:
     """承压完整井非稳定流 Theis 降深（单井定流量）。

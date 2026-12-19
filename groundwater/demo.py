@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from groundwater import (  # noqa: E402
     confined_stable_flow,
     interpolate_w,
+    jacob_drawdown_textbook,
     jacob_w,
     linear_q_s_fit,
     q_s_curvature,
@@ -130,6 +131,10 @@ def main():
     print(f"s_30min = {d3['s']:.4f} m")
     print(f"[对照] Jacob 近似 W≈{d3j['W']:.6f}, s≈{d3j['s']:.4f} m, "
           f"相对误差={100 * (d3j['s'] - d3['s']) / d3['s']:+.2f}%")
+    d3t = jacob_drawdown_textbook(Q3, T3, S3, r3, t3)
+    print(f"[教材雅可布原式] a=T/mu*={d3t['a']:.2f} m2/s, "
+          f"2.25at/r^2={d3t['X']:.4f}, lg={d3t['lgX']:.6f}, "
+          f"2.3Q/(4piT)={d3t['coef']:.6f} m, s={d3t['s']:.4f} m")
 
     # ------------------------------------------------------------------
     # 题 4：井群干扰叠加（2.4）
@@ -245,6 +250,10 @@ def main():
     print(f"Q/(4*pi*T) = {d5['Q_over_4piT']:.6f} m")
     print(f"s = {d5['s']:.4f} m")
     print(f"[对照] 级数精确 W={d5e['W']:.6f}, s={d5e['s']:.4f} m")
+    d5t = jacob_drawdown_textbook(200.0, 1000.0, 0.001, 50.0, 10.0)
+    print(f"[教材雅可布原式] a={d5t['a']:.0f} m2/d, 2.25at/r^2={d5t['X']:.0f}, "
+          f"lg={d5t['lgX']:.6f}, 2.3Q/(4piT)={d5t['coef']:.6f} m, "
+          f"s={d5t['s']:.5f} m")
 
 
 if __name__ == "__main__":
