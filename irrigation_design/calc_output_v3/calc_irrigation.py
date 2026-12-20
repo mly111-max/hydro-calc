@@ -671,12 +671,17 @@ CANAL_CH = {
     "A": 1.9, "m_exponent": 0.40, "soil_label": "中壤土",
     "eta_field": 0.95,
     "branch_typical": "三支",
-    "L_branch_typical_km": INPUT["branch_canals"]["三支"]["length_km"],
+    # 老师答疑（2026-12-20）：σ 为每公里损失系数，L 为计算长度，不是渠道全长
+    "L_branch_typical_full_km": INPUT["branch_canals"]["三支"]["length_km"],
+    "L_branch_ratio": 0.8,   # 6 斗分 2 组、同时 3 条：d=L/5，L支=L-(3-1)d/2=0.8L
+    "L_branch_typical_km": 0.8 * INPUT["branch_canals"]["三支"]["length_km"],
     "area_branch_typical_wanmu": INPUT["branch_canals"]["三支"]["area_wanmu"],
     "n_dou_total": 6, "n_nong_per_dou_total": 10,
     "n_dou_working": 3, "n_nong_working_per_dou": 5,
+    "n_nong_working_total": 15,   # 3×5，不是 9 条
     "rotation_factor_dou": 2, "rotation_factor_nong": 4,
-    "L_dou_km": 1.4, "L_nong_km": 1.0,
+    "L_dou_km": 1.4, "L_dou_full_km": 1.8,     # 平均工作长度 1.4 km；全长 1.8 km
+    "L_nong_km": 0.5, "L_nong_full_km": 1.0,   # 全长 1.0 km 的一半
     "n_rough_branch": 0.0250, "n_rough_dou_nong": 0.0275,
     "side_slope_m": 1.25,
     "slope_tentative": 1.0 / 3000.0,
@@ -691,8 +696,11 @@ def compute_canals(q, A=None, m=None, soil_label=None):
     soil_label = CANAL_CH["soil_label"] if soil_label is None else soil_label
     A_nong = CANAL_CH["area_branch_typical_wanmu"] / (CANAL_CH["n_dou_total"] * CANAL_CH["n_nong_per_dou_total"])
     A_dou = CANAL_CH["area_branch_typical_wanmu"] / CANAL_CH["n_dou_total"]
+    # 老师口径推算顺序：Q田净_i = q设×A支；Q农净 = Q田净_i/(15×η田)
+    Q_field_branch = q * CANAL_CH["area_branch_typical_wanmu"]
     Q_field_nong = q * A_nong * CANAL_CH["rotation_factor_nong"]
-    Q_nong_net = Q_field_nong / CANAL_CH["eta_field"]
+    Q_nong_net = Q_field_branch / (CANAL_CH["n_nong_working_total"] * CANAL_CH["eta_field"])
+    assert abs(Q_nong_net - Q_field_nong / CANAL_CH["eta_field"]) < 1e-12
     P_NONG = canal_params(A, m, Q_nong_net, CANAL_CH["L_nong_km"])
     Q_dou_net = CANAL_CH["n_nong_working_per_dou"] * P_NONG["Q_gross"]
     P_DOU = canal_params(A, m, Q_dou_net, CANAL_CH["L_dou_km"])
@@ -703,20 +711,32 @@ def compute_canals(q, A=None, m=None, soil_label=None):
     eta_sub = CANAL_CH["eta_field"] * P_NONG["eta"] * P_DOU["eta"]
     branches = {}
     for name, info in INPUT["branch_canals"].items():
-        p = branch_design_flow(A, m, q, info["area_wanmu"], info["length_km"], eta_sub)
+        L_calc = CANAL_CH["L_branch_ratio"] * info["length_km"]
+        p = branch_design_flow(A, m, q, info["area_wanmu"], L_calc, eta_sub)
+        Q_field_i = q * info["area_wanmu"]
         branches[name] = {
-            "area_wanmu": info["area_wanmu"], "length_km": info["length_km"],
+            "area_wanmu": info["area_wanmu"],
+            "length_km": info["length_km"],          # 表 7-2 “支渠长度”仍填全长
+            "L_calc_km": L_calc,                      # L支 = 0.8×全长
+            "Q_field_net": Q_field_i,                 # Q田净_i = q设×该支面积
             "Q_net": p["Q_net"], "sigma": p["sigma"], "Q_loss": p["Q_loss"],
             "Q_gross_design": p["Q_gross"], "eta_branch": p["eta"],
+            "eta_chain_total": Q_field_i / p["Q_gross"],   # Q田净_i / Q支毛_i
             "Q_enlarged_J125": p["Q_gross"] * CANAL_CH["J_branch"],
         }
     p_check = branch_design_flow(A, m, q, CANAL_CH["area_branch_typical_wanmu"],
                                  CANAL_CH["L_branch_typical_km"], eta_sub)
     assert abs(p_check["Q_net"] - Q_zhi_net) < 1e-9
     assert abs(p_check["Q_gross"] - P_ZHI["Q_gross"]) < 1e-9
+    total_branch_gross = sum(b["Q_gross_design"] for b in branches.values())
+    Q_field_total = q * sum(info["area_wanmu"] for info in INPUT["branch_canals"].values())
+    weighted_eta_comp = Q_field_total / total_branch_gross   # 总加权 η综 = ΣQ田净 / ΣQ支毛
+    weighted_eta_sys = (Q_field_total / CANAL_CH["eta_field"]) / total_branch_gross
+    closure_err = abs(sum(b["Q_field_net"] for b in branches.values()) - Q_field_total)
     return {
         "soil": soil_label, "A": A, "m_exponent": m,
         "A_nong": A_nong, "A_dou": A_dou,
+        "Q_field_branch_typical": Q_field_branch,
         "Q_field_nong": Q_field_nong, "Q_nong_net": Q_nong_net,
         "P_NONG": P_NONG, "Q_dou_net": Q_dou_net, "P_DOU": P_DOU,
         "Q_zhi_net": Q_zhi_net, "P_ZHI": P_ZHI,
@@ -726,7 +746,11 @@ def compute_canals(q, A=None, m=None, soil_label=None):
         "eta_comprehensive_below_branch": eta_comp,
         "eta_sub": eta_sub,
         "branches": branches,
-        "total_branch_gross_m3s": sum(b["Q_gross_design"] for b in branches.values()),
+        "total_branch_gross_m3s": total_branch_gross,
+        "Q_field_total": Q_field_total,
+        "weighted_eta_comprehensive": weighted_eta_comp,
+        "weighted_eta_system": weighted_eta_sys,
+        "closure_err_m3s": closure_err,
     }
 
 
@@ -1074,7 +1098,11 @@ RESULT = {
             "M4：前移 11 次 24 d、后移 8 次 14 d，并附仅前移试算证据",
             "M1：早稻来水—耗水—排水分解；M5：轻砂壤土对照；M6：η干 0.93~0.96 假设；m6：比降敏感性",
             "B2：干渠/取水/1:25000/土方/第6章 不编造，单列可交性判断",
+            "老师答疑 L 更新（2026-12-20）：σ 为每公里损失系数，L 取计算长度——L农=0.5 km、L斗=1.4 km、"
+            "L支=0.8×全长（三支 3.92、一支 3.44、二支 4.08、四支 4.56 km）；同时工作农渠 15 条（3×5）；已重算覆盖 v3",
         ],
+        "L_update": "2026-12-20 老师答疑：Q田净_i=q设×A支；Q农净=Q田净_i/(15×η田)；L农=0.5、L斗=1.4、L支=0.8×全长；"
+                    "总加权 η综=ΣQ田净/ΣQ支毛。",
     },
     "inputs": {
         "student": INPUT["student"], "group": INPUT["group"],
@@ -1126,8 +1154,15 @@ RESULT = {
     "canals": {
         "parameters": CANAL_CH,
         "design_q": DESIGN_Q,
+        "L_basis": "老师答疑（2026-12-20）：L农=0.5 km（全长1.0一半）；L斗=1.4 km（平均工作长度，全长1.8 km）；"
+                   "L支=0.8×全长（6斗分2组、同时3条，d=全长/5，L支=全长-(3-1)d/2）；同时工作农渠=3×5=15条。",
         "typical_branch_chain": {
             "A_nong_wanmu": CANALS_MAIN["A_nong"], "A_dou_wanmu": CANALS_MAIN["A_dou"],
+            "Q_field_net": CANALS_MAIN["Q_field_branch_typical"],
+            "L_nong_km": CANAL_CH["L_nong_km"], "L_dou_km": CANAL_CH["L_dou_km"],
+            "L_zhi_km": CANAL_CH["L_branch_typical_km"],
+            "L_nong_full_km": CANAL_CH["L_nong_full_km"], "L_dou_full_km": CANAL_CH["L_dou_full_km"],
+            "L_zhi_full_km": CANAL_CH["L_branch_typical_full_km"],
             "Q_field_nong": CANALS_MAIN["Q_field_nong"], "Q_nong_net": CANALS_MAIN["Q_nong_net"],
             "Q_nong_gross": CANALS_MAIN["P_NONG"]["Q_gross"],
             "sigma_nong": CANALS_MAIN["P_NONG"]["sigma"], "Q_loss_nong": CANALS_MAIN["P_NONG"]["Q_loss"],
@@ -1145,6 +1180,10 @@ RESULT = {
         },
         "branches": CANALS_MAIN["branches"],
         "total_branch_gross_m3s": CANALS_MAIN["total_branch_gross_m3s"],
+        "Q_field_total_m3s": CANALS_MAIN["Q_field_total"],
+        "weighted_eta_comprehensive": CANALS_MAIN["weighted_eta_comprehensive"],
+        "weighted_eta_system": CANALS_MAIN["weighted_eta_system"],
+        "closure_err_m3s": CANALS_MAIN["closure_err_m3s"],
         "sections": {"dou": SEC_DOU, "nong": SEC_NONG},
         "slope_sensitivity": SLOPE_SENS,
         "light_sandy_loam": {

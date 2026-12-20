@@ -458,47 +458,62 @@ def sig(A, m, Q):
 
 
 A_nong = 2.94 / 60
-Q_nong_net = q * A_nong * 4 / 0.95
+# 老师答疑 L 口径：L农=0.5、L斗=1.4、L支=0.8×全长；同时工作农渠 15 条
+L_NONG, L_DOU, L_ZHI_RATIO = 0.5, 1.4, 0.8
+Q_field_typical = q * 2.94
+Q_nong_net = Q_field_typical / (15 * 0.95)
 s_n = sig(A_n, m_e, Q_nong_net)
-Q_nong_g = Q_nong_net * (1 + s_n * 1.0)
+Q_nong_g = Q_nong_net * (1 + s_n * L_NONG)
 Q_dou_net = 5 * Q_nong_g
 s_d = sig(A_n, m_e, Q_dou_net)
-Q_dou_g = Q_dou_net * (1 + s_d * 1.4)
+Q_dou_g = Q_dou_net * (1 + s_d * L_DOU)
 Q_zhi_net = 3 * Q_dou_g
 s_z = sig(A_n, m_e, Q_zhi_net)
-Q_zhi_g = Q_zhi_net * (1 + s_z * 4.9)
-eta_sys = 1 / ((1 + s_z * 4.9) * (1 + s_d * 1.4) * (1 + s_n * 1.0))
+L_zhi = L_ZHI_RATIO * 4.9
+Q_zhi_g = Q_zhi_net * (1 + s_z * L_zhi)
+eta_sys = 1 / ((1 + s_z * L_zhi) * (1 + s_d * L_DOU) * (1 + s_n * L_NONG))
 ok_chain = (close(Q_nong_g, TB["Q_nong_gross"]) and close(Q_dou_g, TB["Q_dou_gross"]) and close(Q_zhi_g, TB["Q_zhi_gross"])
-            and close(eta_sys, TB["eta_system_below_branch"]) and close(0.95 * eta_sys, TB["eta_comprehensive_below_branch"]))
-add("三支逐级链（农/斗/支 Q毛与 η系）复算一致", ok_chain,
+            and close(eta_sys, TB["eta_system_below_branch"]) and close(0.95 * eta_sys, TB["eta_comprehensive_below_branch"])
+            and close(TB["L_nong_km"], L_NONG) and close(TB["L_dou_km"], L_DOU) and close(TB["L_zhi_km"], L_zhi))
+add("三支逐级链（农/斗/支 Q毛与 η系，L=0.5/1.4/3.92）复算一致", ok_chain,
     f"Q农毛={Q_nong_g:.6f}, Q斗毛={Q_dou_g:.6f}, Q支毛={Q_zhi_g:.6f}, η系={eta_sys:.6f}")
 
-eta_sub = 0.95 * (1 / (1 + s_n)) * (1 / (1 + s_d * 1.4))
+eta_sub = 0.95 * (1 / (1 + s_n * L_NONG)) * (1 / (1 + s_d * L_DOU))
 ok_br = True
 tot = 0.0
+q_field_sum = 0.0
 for name, info in INPUT["branch_canals"].items():
-    qn = q * info["area_wanmu"] / eta_sub
+    L_b = L_ZHI_RATIO * info["length_km"]
+    q_field_i = q * info["area_wanmu"]
+    qn = q_field_i / eta_sub
     s = sig(A_n, m_e, qn)
-    qg = qn * (1 + s * info["length_km"])
+    qg = qn * (1 + s * L_b)
     tot += qg
+    q_field_sum += q_field_i
     b = CA["branches"][name]
-    if not (close(qn, b["Q_net"]) and close(qg, b["Q_gross_design"]) and close(1 / (1 + s * info["length_km"]), b["eta_branch"])):
+    if not (close(qn, b["Q_net"]) and close(qg, b["Q_gross_design"]) and close(1 / (1 + s * L_b), b["eta_branch"])
+            and close(L_b, b["L_calc_km"]) and close(q_field_i, b["Q_field_net"])
+            and close(q_field_i / qg, b["eta_chain_total"]) and close(info["length_km"], b["length_km"])):
         ok_br = False
-add("四支渠首设计流量复算一致", ok_br and close(tot, CA["total_branch_gross_m3s"]), f"合计={tot:.6f} m³/s")
+weighted_eta = q_field_sum / tot
+ok_br = ok_br and close(tot, CA["total_branch_gross_m3s"]) and close(weighted_eta, CA["weighted_eta_comprehensive"]) \
+    and close(q_field_sum, CA["Q_field_total_m3s"]) and abs(CA["closure_err_m3s"]) < 1e-12
+add("四支渠首设计流量与闭合（L=0.8×全长，ΣQ田净/ΣQ支毛=加权η综）复算一致", ok_br,
+    f"合计={tot:.6f} m³/s, ΣQ田净={q_field_sum:.6f}, 加权η综={weighted_eta:.6f}")
 
 # 轻砂壤土
 L = CA["light_sandy_loam"]
 A_l, m_l = 3.4, 0.50
-Q_nn_l = q * A_nong * 4 / 0.95
+Q_nn_l = Q_field_typical / (15 * 0.95)
 s_nl = sig(A_l, m_l, Q_nn_l)
-Q_ng_l = Q_nn_l * (1 + s_nl)
+Q_ng_l = Q_nn_l * (1 + s_nl * L_NONG)
 Q_dn_l = 5 * Q_ng_l
 s_dl = sig(A_l, m_l, Q_dn_l)
-Q_dg_l = Q_dn_l * (1 + s_dl * 1.4)
+Q_dg_l = Q_dn_l * (1 + s_dl * L_DOU)
 Q_zn_l = 3 * Q_dg_l
 s_zl = sig(A_l, m_l, Q_zn_l)
-Q_zg_l = Q_zn_l * (1 + s_zl * 4.9)
-eta_l = 1 / ((1 + s_zl * 4.9) * (1 + s_dl * 1.4) * (1 + s_nl))
+Q_zg_l = Q_zn_l * (1 + s_zl * L_zhi)
+eta_l = 1 / ((1 + s_zl * L_zhi) * (1 + s_dl * L_DOU) * (1 + s_nl * L_NONG))
 ok_l = (close(Q_ng_l, L["typical_branch_chain"]["Q_nong_gross"]) and close(Q_dg_l, L["typical_branch_chain"]["Q_dou_gross"])
         and close(Q_zg_l, L["typical_branch_chain"]["Q_zhi_gross"]) and close(eta_l, L["typical_branch_chain"]["eta_system_below_branch"]))
 add("轻砂壤土 A=3.4/m=0.50 对照复算一致", ok_l, f"Q支毛={Q_zg_l:.6f}, η系={eta_l:.6f}")
@@ -584,7 +599,7 @@ lines += ["", f"**总检查项：{len(checks)}，通过 {n_pass}，失败 {len(c
           f"- 棉花基准：{C['variants']['theta50_alpha_mid']['n_events']} 次 / {C['variants']['theta50_alpha_mid']['total_quota_m3mu']:.4f} m³/亩；5/7 排水 {d57_main:.2f}→{d57_alt:.2f} m³/亩。",
           f"- 设计灌水率 q设={DQ}；第30位 {mm['q30']:.6f}；峰值 {mm['peak']:.6f}（{mm['peak']/DQ:.4f}×q设）；最小 {mm['min']:.6f}（{mm['min']/DQ:.4f}×q设）。",
           f"- 三支：Q农毛={Q_nong_g:.6f}，Q斗毛={Q_dou_g:.6f}，Q支毛={Q_zhi_g:.6f} m³/s；η系(支以下)={eta_sys:.6f}，η综(支以下)={0.95*eta_sys:.6f}。",
-          f"- 四支渠首毛流量合计={tot:.6f} m³/s；斗渠 h={CA['sections']['dou']['h']} m，农渠 h={CA['sections']['nong']['h']} m。"]
+          f"- 四支渠首毛流量合计={tot:.6f} m³/s（L支=0.8×全长）；总加权 η综=ΣQ田净/ΣQ支毛={weighted_eta:.6f}；斗渠 h={CA['sections']['dou']['h']} m，农渠 h={CA['sections']['nong']['h']} m。"]
 with open(os.path.join(OUT, "self_check.md"), "w", encoding="utf-8") as f:
     f.write("\n".join(lines) + "\n")
 print(f"verify: {n_pass}/{len(checks)} PASS")
