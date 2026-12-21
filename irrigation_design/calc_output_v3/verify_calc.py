@@ -741,6 +741,137 @@ ok_area = (close(AC["task_area_wanmu"], 12.0) and close(AC["map_measured_area_wa
 add("面积口径（12 vs 9.95 万亩）与支渠间距（3.2~3.4 vs 4.0 km）核对一致", ok_area,
     f"差 {AC['difference_wanmu']:.2f} 万亩（{AC['difference_pct']:.1f}%），主口径未改")
 
+# ============ 9B 干渠三节补算（横断面/纵断面/土方） ============
+CS_PATH = os.path.join(OUT, "canal_sections.json")
+CS = json.load(open(CS_PATH, encoding="utf-8")) if os.path.isfile(CS_PATH) else None
+
+
+def _manning(b, h, m, n, i):
+    A = (b + m * h) * h
+    P = b + 2.0 * h * math.sqrt(1.0 + m * m)
+    R = A / P
+    return A / n * R ** (2.0 / 3.0) * math.sqrt(i), A, P, R
+
+
+if CS:
+    # 9B-1 横断面几何/流量复算
+    ok_sec = True
+    sec_detail = []
+    QGROSS = {1: 9.191656730576074, 2: 6.788189671382354, 3: 4.539874782188485, 4: 2.409415022377454}
+    for s in CS["sections"]:
+        Qc, A, P, R = _manning(s["bd_m"], s["hd_m"], s["m"], s["n"], s["i"])
+        v = Qc / A
+        err = (Qc - s["Q_design_m3s"]) / s["Q_design_m3s"] * 100.0
+        ok = (close(Qc, s["Q_calc_m3s"], 1e-9) and close(v, s["v_m_s"], 1e-9)
+              and close(err, s["Q_error_pct"], 1e-6) and abs(err) <= 5.0
+              and close(s["Q_design_m3s"], QGROSS[int(s["case_id"][1])], 1e-9)
+              and close(s["b_over_h"], s["bd_m"] / s["hd_m"], 1e-9))
+        ok_sec = ok_sec and ok
+        sec_detail.append(f"{s['case_id']} Qc={Qc:.4f} err={err:+.3f}%")
+    add("9B 横断面：曼宁复算 Q计算/v/误差（≤5%）与分段 Q毛 一致", ok_sec, "；".join(sec_detail))
+
+    # 9B-2 v_cd/v_cs/不冲不淤结论
+    ok_vel = True
+    vel_detail = []
+    for s in CS["sections"]:
+        _, A, _, R = _manning(s["bd_m"], s["hd_m"], s["m"], s["n"], s["i"])
+        v = s["Q_design_m3s"] / A
+        v_cd = 0.4 * math.sqrt(s["Q_design_m3s"])
+        v_cs = 0.65 * R ** (1.0 / 3.0)
+        ok = (close(s["v_cd_m_s"], v_cd, 1e-9) and close(s["v_cs_m_s"], v_cs, 1e-9)
+              and s["non_scour_pass"] == (v < v_cs) and s["non_silt_pass"] == (v > v_cd)
+              and ("不淤不满足" in s["conclusion"]) == (not (v > v_cd)))
+        ok_vel = ok_vel and ok
+        vel_detail.append(f"{s['case_id']} v={v:.3f} v_cd={v_cd:.3f} v_cs={v_cs:.3f}")
+    add("9B 横断面：v_cd=0.4√Q、v_cs=0.65R^(1/3) 与不冲不淤结论一致", ok_vel, "；".join(vel_detail))
+
+    # 9B-3 hj/Δh/H
+    ok_hj = True
+    hj_detail = []
+    for s in CS["sections"] + [CS["section_zhi_head"]]:
+        Qj = 1.25 * s["Q_design_m3s"]
+        # 由 Q(hj) 反算校核：曼宁 Q(hj) 应≈1.25Q
+        Qh = _manning(s["bd_m"], s["hj_m"], s["m"], s["n"], s["i"])[0]
+        ok = (close(Qh, Qj, 0.01) and close(s["delta_h_m"], round(s["hj_m"] / 4.0 + 0.2, 3), 1e-9)
+              and close(s["H_m"], round(s["hd_m"] + s["delta_h_m"], 3), 1e-9))
+        ok_hj = ok_hj and ok
+        hj_detail.append(f"{s['case_id']} hj={s['hj_m']:.2f} Q(hj)/Qj={Qh/Qj:.4f}")
+    add("9B 横断面：加大水深 hj（Q=1.25Q设）、Δh=hj/4+0.2、H=hd+Δh 复算一致", ok_hj, "；".join(hj_detail))
+
+    # 9B-4 第一段两套比降假定
+    s1a = next(s for s in CS["sections"] if s["case_id"] == "S1a")
+    s1b = next(s for s in CS["sections"] if s["case_id"] == "S1b")
+    ok_s1 = (close(s1a["i"], 1.0 / 12115.0, 1e-12) and close(s1b["i"], 1.0 / 5000.0, 1e-12)
+             and close(s1a["Q_design_m3s"], s1b["Q_design_m3s"], 1e-12)
+             and "比选" in s1a["assumption"] and "比选" in s1b["assumption"]
+             and s1a["feasible_scan"]["feasible_hd_count"] == 0 and s1b["feasible_scan"]["feasible_hd_count"] == 0)
+    add("9B 横断面：第一段 i=1/12115 与 1/5000 两版并列、均标比选待确认", ok_s1,
+        f"S1a b={s1a['bd_m']:.2f} h={s1a['hd_m']:.2f}；S1b b={s1b['bd_m']:.2f} h={s1b['hd_m']:.2f}")
+
+    # 9B-5 纵断面节点水位复算
+    def _drop(km, i1):
+        bounds = [(0.0, 9.881, 1), (9.881, 13.127, 2), (13.127, 16.526, 3), (16.526, 19.760, 4), (19.760, 21.246, 4)]
+        d = 0.0
+        for a, b, si in bounds:
+            if km <= a:
+                break
+            d += (min(km, b) - a) * 1000.0 * (i1 if si == 1 else 1.0 / 12115.0)
+        return d
+
+    ok_pn = True
+    pn_detail = []
+    for cid, p in CS["profile_nodes"].items():
+        A0 = p["A0_m"]
+        i1 = 1.0 / 5000.0 if cid.endswith("i5000") else 1.0 / 12115.0
+        for nd in p["nodes"]:
+            wl = A0 - _drop(nd["km"], i1)
+            ok = close(nd["water_level_m"], wl, 1e-9) and close(nd["bed_elev_m"], wl - nd["hd_m"], 1e-9) \
+                and close(nd["bank_top_m"], wl + nd["delta_h_m"], 1e-9)
+            if nd["ground_elev_m"] is not None:
+                ok = ok and close(nd["cut_fill_m"], nd["ground_elev_m"] - nd["bed_elev_m"], 1e-9)
+            ok_pn = ok_pn and ok
+        pn_detail.append(f"{cid}: 渠尾水位 {p['nodes'][-1]['water_level_m']:.3f} m")
+    add("9B 纵断面：节点水位 Hx=A0−Σ(i·L)、渠底=水位−hd、渠顶=水位+Δh 复算一致", ok_pn, "；".join(pn_detail))
+
+    # 9B-6 逐桩号 CSV 与山坡段 117 行留空
+    prows = list(csv.DictReader(open(os.path.join(OUT, "canal_profile_nodes.csv"), encoding="utf-8-sig")))
+    mtn = [r for r in prows if r["地面高程m"] == ""]
+    plain = [r for r in prows if r["地面高程m"] != ""]
+    ok_csv = (len(prows) == 314 and len(mtn) == 117 and len(plain) == 197
+              and all(r["水面_A0_43_m"] == "" and r["渠底_A0_43_m"] == "" and r["挖填_A0_43_m"] == ""
+                      and r["水面_A0_7_m"] == "" and "待确认" in r["备注"] for r in mtn))
+    ok_csv = ok_csv and all(close(float(r["挖填_A0_43_m"]), float(r["地面高程m"]) - float(r["渠底_A0_43_m"]), 1e-6)
+                            and close(float(r["挖填_A0_7_m"]), float(r["地面高程m"]) - float(r["渠底_A0_7_m"]), 1e-6)
+                            and close(float(r["渠底_A0_43_m"]), float(r["水面_A0_43_m"]) - float(r["设计水深hd_m"]), 1e-6)
+                            for r in plain)
+    add("9B 纵断面：逐桩号 314 行（平原 197/山坡 117 留空）与挖填=地面−渠底一致", ok_csv,
+        f"总 {len(prows)} 行，山坡留空 {len(mtn)}，平原 {len(plain)}；A0=43 挖填 {CS['profile_summary']['A0_43_cutfill_min_m']:.2f}~{CS['profile_summary']['A0_43_cutfill_max_m']:.2f} m（填），A0=7 {CS['profile_summary']['A0_7_cutfill_min_m']:.2f}~{CS['profile_summary']['A0_7_cutfill_max_m']:.2f} m（挖）")
+
+    # 9B-7 土方复算
+    ew = CS["earthwork"]
+    ok_ew = True
+    for r in ew["segments"]:
+        S = r["b_m"] * r["h_m"] + 1.25 * r["h_m"] ** 2
+        ok_ew = ok_ew and close(r["S_m2"], S, 1e-9) and close(r["cut_m3"], S * r["length_km"] * 1000.0, 1e-9)
+    tot_cut = sum(r["cut_m3"] for r in ew["segments"] if r["include_in_total"])
+    ok_ew = ok_ew and close(ew["total"]["cut_m3"], tot_cut, 1e-9) and close(ew["total"]["length_km"], 21.246, 1e-9)
+    ok_ew = ok_ew and close(ew["zhi_head"]["S_m2"], ew["zhi_head"]["b_m"] * ew["zhi_head"]["h_m"] + 1.25 * ew["zhi_head"]["h_m"] ** 2, 1e-9)
+    ok_ew = ok_ew and close(ew["zhi_head"]["cut_m3"], ew["zhi_head"]["S_m2"] * ew["zhi_head"]["length_km"] * 1000.0, 1e-6)
+    ok_ew = ok_ew and ew["excluded"]["name"] == "未计堤身填筑与清基" and "未计" in ew["excluded"]["note"]
+    add("9B 土方：S=b·h+m·h²、V=S·L、四段+退水段合计与三支首段复算一致", ok_ew,
+        f"干渠合计 {ew['total']['cut_m3']:.1f} m³（{ew['total']['length_km']:.3f} km）；三支首段 {ew['zhi_head']['cut_m3']:.1f} m³；未计填筑/清基行已列")
+
+    # 9B-8 差异与 12 条缺数据
+    diffs = CS["diff_from_reference"]
+    dtext = " ".join(x["reference"] + " " + x["this_report"] for x in diffs)
+    ok_dm = ("0.00015" in dtext and "0.017" in dtext and "1.20" in dtext and "1/12115" in dtext
+             and "0.025" in dtext and "1.25" in dtext and len(CS["missing_data_12"]) == 12
+             and all(m["handling"] and m["location"] for m in CS["missing_data_12"]))
+    add("9B 口径：与样板差异（i=0.00015/n=0.017/J=1.20 vs 1/12115/0.025/1.25）与 12 条缺数据处理已列", ok_dm,
+        f"差异 {len(diffs)} 条；缺数据 {len(CS['missing_data_12'])} 条；参考拆解文件缺失已注明")
+else:
+    add("9B 干渠三节：canal_sections.json 存在", False, "缺少 canal_sections.json")
+
 # ============ 输出 ============
 n_pass = sum(1 for _, ok, _ in checks if ok)
 lines = [f"# 王欣妍 灌区灌溉规划设计（组6）v3 计算程序一致性检查表（{len(checks)} 项）", "",

@@ -19,6 +19,11 @@ V2 = None
 if V2_CALC_PATH and os.path.isfile(V2_CALC_PATH):
     with open(V2_CALC_PATH, encoding="utf-8") as f:
         V2 = json.load(f)
+_CS_PATH = os.path.join(OUTDIR, "canal_sections.json")
+CS = None
+if os.path.isfile(_CS_PATH):
+    with open(_CS_PATH, encoding="utf-8") as f:
+        CS = json.load(f)
 
 INP = D["inputs"]
 IR = D["irrigation_rate"]
@@ -278,7 +283,7 @@ A("- 任务书：`task_spec.md`；输入数据：`design_input.json`（设计年
 A("- 计算范围：①早稻/棉花灌溉制度；②中稻、双季晚稻灌水制度与灌水率；③灌水率修正与设计灌水率；④三支斗/农/支渠流量、损失、效率链与四支渠首流量；⑤典型斗、农渠水力断面。")
 A("- 数据源：任务书表2（逐日降雨、月计）、表4（早稻阶段）、表5（棉花阶段）、表6（中稻/晚稻制度）、表7（支渠）；截图蒸发量 4—7 月取王欣妍行，8—11 月为组6共用行（第14—15 行：月份行/蒸发量行）；种植比例 40%/50%/55%/25%（合计 170%）。")
 A("- 本报告为计算成果；说明书与图纸的电子版/手写誊清按 README 清单执行，图纸(1)(3)(4) 待补（见 §10）。")
-A("- 自检定位：`verify_calc.py` 的 62 项为**程序一致性检查**（核对报告/CSV 与 `calculation.json` 的内部一致），**不能替代原始资料与量纲核验**；任务书原件、教材原表与截图仍需人工核对。")
+A("- 自检定位：`verify_calc.py` 的 70 项为**程序一致性检查**（核对报告/CSV 与 `calculation.json` 的内部一致），**不能替代原始资料与量纲核验**；任务书原件、教材原表与截图仍需人工核对。")
 A("")
 # ============ 1 ============
 A("## 1 计算口径与假设")
@@ -829,6 +834,87 @@ A(f"### 9A.6 出图数据文件")
 A("")
 A(f"`main_canal_profile.csv`：共 {MC['profile_rows']} 行（平原段 {MC['profile_plain_rows']} 行、山坡段 {MC['profile_mountain_rows']} 行留空并注“待确认”）；列：桩号、里程km、分段、地面高程m、渠底高程m、设计流量Q_m3s、正常水深h_m、计算水面线m、定线设计水位m、水面线差m、挖填高度m、备注。可直接用于绘制干渠纵断面图（地面线、渠底线、水面线）。")
 A("")
+
+# ============ 9B 干渠三节补算 ============
+if CS:
+    P = CS["params"]
+    A("## 9B 干渠三节补算（按最终版方法：表5-1 横断面、表6-1 纵断面、表7-1 土方）")
+    A("")
+    A("> 方法来源：按宋振阳组4最终版做法（只借方法，不抄任何数值）；数据全部来自本目录 `calculation.json`（分段 Q毛、三支 Q毛、既有土方）与 `main_canal_profile.csv`（314 行地面线/桩号）；仅三支首段长度 0.833 km 辅助取自 `layout/dou_nong_dingxian.csv` 第一斗渠分水口桩号（已在表7-1注明）。")
+    A(f"> **资料说明**：共享目录与 `/workspace` 均未找到 `ref_final_extract/` 的 `final_reference_spec.md`、`v2_vs_final_diff.md`、`apply_to_wangxinyan.md`，故列名按任务指定表号与本报告体例拟定；12 条缺数据按本任务实际缺项列出。若后续提供拆解文件，仅需核对列名与清单，不影响计算。")
+    A("")
+    A(f"**统一参数**：n={P['n']}、m={P['m']}、J={P['J']}、平原 i=1/12115、第一段另按 i=1/5000 比选；{P['h_j_rule']}；{P['freeboard_rule']}；v_cd=0.4√Q，v_cs=0.65·R^(1/3)。")
+    A(f"**选 hd 说明**：{P['b_h_rule']}。扫描结果：5 个干渠工况的可行 hd 数均为 0（v 最大仅 0.49 左右，仍远小于 v_cd=0.62~1.21 m/s），故全部按 b/h=4.0 选 hd，再曼宁反求 bd。")
+    A("")
+    A("### 表5-1 干渠分段横断面")
+    A("")
+    rows51 = []
+    for s in CS["sections"]:
+        nm = s["segment"] + ("（主假定 i=1/12115）" if s["case_id"] == "S1a" else ("（比选 i=1/5000）" if s["case_id"] == "S1b" else ""))
+        rows51.append([nm, s["km_range"], n(s["length_km"], 3), n(s["Q_design_m3s"], 4), s["i_text"],
+                       n(s["n"], 3), n(s["m"], 2), n(s["hd_m"], 2), n(s["bd_m"], 2), n(s["v_m_s"], 4),
+                       n(s["Q_calc_m3s"], 4), f"{s['Q_error_pct']:+.3f}", n(s["v_cd_m_s"], 4), n(s["v_cs_m_s"], 4),
+                       n(s["hj_m"], 2), n(s["delta_h_m"], 3), n(s["H_m"], 3), s["conclusion"]])
+    A(md_table(CS["table_5_1_columns"], rows51))
+    A("")
+    A("- 结论：5 个工况 **不冲均满足（v<v_cs）、不淤均不满足（v<v_cd）**；第一段即使按 i=1/5000，v=0.640 m/s 仍小于 v_cd=1.213 m/s。症结是比降过缓，需加大比降、衬砌或设沉沙池，待老师确认；不冲不淤结论不因 b、h 调整而改变。")
+    A("- 第一段含山坡段 7.919 km，比降与地面线缺失，i=1/12115 与 i=1/5000 两版均仅作比选、待确认；第二至四段为平原段 i=1/12115。")
+    A("")
+    A("### 表6-1 干渠纵断面节点水位")
+    A("")
+    p43 = CS["profile_nodes"]["A0_43_i12115"]
+    p7 = CS["profile_nodes"]["A0_7_i12115"]
+    rows61 = []
+    for i in range(len(p43["nodes"])):
+        a = p43["nodes"][i]
+        b = p7["nodes"][i]
+        rows61.append([a["node"], a["sta"], n(a["km"], 3), a["segment"], n(a["hd_m"], 2), n(a["delta_h_m"], 3),
+                       n(a["ground_elev_m"], 2), n(a["water_level_m"], 3), n(a["bed_elev_m"], 3), n(a["cut_fill_m"], 2),
+                       n(b["water_level_m"], 3), n(b["bed_elev_m"], 3), n(b["cut_fill_m"], 2),
+                       "渠底按上游段 hd；" + a["note"]])
+    A(md_table(CS["table_6_1_columns"], rows61))
+    A("")
+    ps = CS["profile_summary"]
+    A(f"- **两套 A0 均与地面线严重不闭合**：A0=43.0 m（任务书正常水位）时水面 43.000→41.246 m，平原段 197 个桩号全部为填方（挖填 {ps['A0_43_cutfill_min_m']:.2f}~{ps['A0_43_cutfill_max_m']:.2f} m）；A0=7.0 m（图注▽7.0）时水面 7.000→5.246 m，197 个桩号全部为挖方（{ps['A0_7_cutfill_min_m']:.2f}~{ps['A0_7_cutfill_max_m']:.2f} m）。说明“渠首水位”与“现状地面线”至少一套有误，两套仅并列比选，待老师确认，不得据此施工。")
+    A(f"- 逐桩号：`canal_profile_nodes.csv` 共 {ps['total_rows']} 行（平原 {ps['plain_rows']} 行、山坡 {ps['mountain_rows_blank']} 行留空标待确认）；山坡段 K0+000—K7+919 的 117 个桩号地面线缺失，水面/渠底/挖填全部留空，不编。")
+    A(f"- 第一段 i=1/5000 敏感性：渠尾水面 A0=43 为 {CS['profile_nodes']['A0_43_i5000']['nodes'][-1]['water_level_m']:.3f} m、A0=7 为 {CS['profile_nodes']['A0_7_i5000']['nodes'][-1]['water_level_m']:.3f} m，比 i=1/12115 再低约 1.16 m；见 CSV 的 i5000 两列。")
+    A("- **公式说明**：任务记法“Hx=A0+h0+ΣLi+ΣΔh”中，h0 为渠首设计水深、Li 项应为 i·L（沿程水面降落）、Δh 为超高（只用于渠顶）；按量纲本报告写为：渠首渠底=A0−h0，沿程水面 Hx=A0−Σ(i_j·L_j)，渠底=Hx−h_d，渠顶=Hx+Δh；不把长度或超高直接加到水面高程上。节点渠底按上游段 hd 计，分水口处断面变化会形成渠底台阶，待结构设计处理。")
+    A("")
+    A("### 表7-1 干渠土方")
+    A("")
+    ew = CS["earthwork"]
+    rows71 = []
+    for r in ew["segments"] + [{"seq": "合计", "name": "四段+退水段合计", "sta_range": "K0+000—K21+246",
+                                 "length_km": ew["total"]["length_km"], "b_m": None, "h_m": None, "S_m2": None,
+                                 "cut_m3": ew["total"]["cut_m3"], "fill_m3": 0.0, "note": ew["total"]["note"]},
+                               ew["zhi_head"], ew["excluded"], ew["compare_old_groundline"]]:
+        rows71.append([str(r["seq"]), r["name"], r["sta_range"],
+                       n(r["length_km"], 3), n(r["b_m"], 2), n(r["h_m"], 2), n(r["S_m2"], 3),
+                       n(r["cut_m3"], 1),
+                       ("0.0" if r["fill_m3"] == 0.0 and r["cut_m3"] is not None else "—"),
+                       ("未计" if r["name"] == "未计堤身填筑与清基" else "—"), r["note"]])
+    A(md_table(CS["table_7_1_columns"], rows71))
+    A("")
+    A(f"- 干渠合计（四段+退水段，第一段按 i=1/12115 主假定）：**{ew['total']['cut_m3']:.1f} m³**（{ew['total']['length_km']:.3f} km）；若第一段按 i=1/5000，合计为 {ew['total']['cut_m3'] - ew['segments'][0]['cut_m3'] + ew['segments'][1]['cut_m3']:.1f} m³（仅比选）。")
+    A(f"- 典型三支首段：K0+000—K0+833（三支第一斗渠分水口，0.833 km），暂取 i=1/3000、n=0.025，b={ew['zhi_head']['b_m']:.2f} m、h={ew['zhi_head']['h_m']:.2f} m、S={ew['zhi_head']['S_m2']:.3f} m²、V={ew['zhi_head']['cut_m3']:.1f} m³；仅示意、待三支纵横断面确认。")
+    A(f"- **未计项**：按最终版口径未计堤身填筑、清基、堤顶超高部分与跨沟建筑物；本表“填方=0”仅表示按设计断面满挖计，不代表实际无填方（按表6-1，A0=43 为填方、A0=7 为挖方）。既有 §9A 地面线法（仅平原段 13.327 km）挖方 {ew['compare_old_groundline']['cut_m3']:.1f} m³，与本表满挖断面法（含山坡段 9.881 km）不可直接比较，仅列对照。")
+    A("")
+    A("### 与样板的差异及理由")
+    A("")
+    A(md_table(["项目", "样板（最终版）", "本报告", "差异理由"], [
+        [x["item"], x["reference"], x["this_report"], x["reason"]] for x in CS["diff_from_reference"]]))
+    A("")
+    A("### 12 条缺数据/待确认的处理方式")
+    A("")
+    A(md_table(["序号", "缺数据/待确认项", "状态", "处理方式", "落表位置"], [
+        [str(i + 1), m["item"], m["status"], m["handling"], m["location"]] for i, m in enumerate(CS["missing_data_12"])]))
+    A("")
+    A("### 交付说明：可直接用 vs 依赖待确认")
+    A("")
+    A("- **可直接用（内部一致、已复算）**：表5-1 第二至四段的 b、h、v、Q计算、误差、v_cd、v_cs、Δh、H 与“不冲满足、不淤不满足”结论；表7-1 第二至四段与退水段的 S、V；三支首段仅作示意不可直接用于施工；`canal_profile_nodes.csv` 的平原段地面高程、hd、超高与公式列（但水位/挖填依赖 A0，见下）。")
+    A("- **依赖待确认（不得直接用于施工/出图）**：① 山坡段 K0+000—K7+919 地面线与比降（表5-1 第一段两版、表6-1/CSV 117 行留空）；② 渠首水位 A0（43.0 与 ▽7.0 两套，决定表6-1 全部水位与挖填，且两套均与地面线不闭合）；③ 超高允许值（现按 hj/4+0.2，H=hd+Δh）；④ 填挖口径与堤身填筑/清基（表7-1 未计行；A0=43 填、A0=7 挖）；⑤ 平原段不淤处理/衬砌/比降；⑥ 三支首段对象/比降/断面；⑦ 交叉建筑物土方。")
+    A("")
+
 A("## 10 可交性判断与 B2 剩余缺项")
 A("")
 A(f"**结论：{B2['verdict']}**")
@@ -876,6 +962,11 @@ A(md_table(["项目", "结果", "备注"], [
     ["含干渠 η系 / η综", f"典型 {n(MC['eta_system_with_main_typical'], 4)} / {n(MC['eta_comprehensive_with_main_typical'], 4)}；加权 {n(MC['eta_system_with_main_weighted'], 4)} / {n(MC['eta_comprehensive_with_main_weighted'], 4)}", "均高于表4-24 的 0.65"],
     ["干渠平原段断面", f"b={n(SP['b'], 1)} m, h={n(SP['h'], 2)} m, v={n(SP['v'], 4)} m/s, Q误差 {SP['Q_error_pct']:.2f}%", f"i=1/12115；不冲 PASS，不淤 FAIL（v_cd={n(SP['v_cd'], 3)}）"],
     ["干渠平原段土方", f"挖方 {n(ET['cut_m3'] / 10000.0, 2)} 万 m³，填方 0", "按设计渠底（低于地面 0.02~0.99 m）；山坡段待确认"],
+] + ([
+    ["干渠分段横断面（9B，最终版方法）", "；".join(f"{s['segment'].split('—')[0]}—{s['segment'].split('—')[-1]} b={s['bd_m']:.2f}/h={s['hd_m']:.2f}/v={s['v_m_s']:.3f}" for s in CS["sections"] if s["case_id"] in ("S1a", "S2", "S3", "S4")), "第一段两假定仅比选；全部不淤不满足、不冲满足；详见表5-1"],
+    ["干渠纵断面节点水位（9B）", f"A0=43.0：渠首 43.000→渠尾 {CS['profile_nodes']['A0_43_i12115']['nodes'][-1]['water_level_m']:.3f} m；A0=7.0：7.000→{CS['profile_nodes']['A0_7_i12115']['nodes'][-1]['water_level_m']:.3f} m", "两套均与地面线不闭合（A0=43 填、A0=7 挖）；山坡段 117 桩号留空待确认；详见表6-1"],
+    ["干渠土方（9B，满挖断面法）", f"{CS['earthwork']['total']['cut_m3']:.1f} m³（{CS['earthwork']['total']['length_km']:.3f} km）；三支首段 {CS['earthwork']['zhi_head']['cut_m3']:.1f} m³", "四段+退水段；未计堤身填筑与清基；与旧地面线法 69927.1 m³ 不可直接比较；详见表7-1"],
+] if CS else []) + [
     ["取水建筑物（两套口径）", f"宽顶堰 B设计：口径一 {n(IN['scenarios'][0]['B_design_m'], 3)} m（H=13 m）；口径二 {n(IN['scenarios'][1]['B_design_m'], 3)} m（H=1 m，假设闸底 6.0 m）", "均标待老师确认，不选定渠首设计水位"],
     ["斗渠断面", f"b=1.00 m, h={n(SEC_D['h'])} m, v={n(SEC_D['v'], 4)} m/s, Q误差 {SEC_D['Q_error_pct']:.2f}%", "i=1/3000 暂定"],
     ["农渠断面", f"b=0.50 m, h={n(SEC_N['h'])} m, v={n(SEC_N['v'], 4)} m/s, Q误差 {SEC_N['Q_error_pct']:.2f}%", "i=1/3000 暂定"],
@@ -996,11 +1087,11 @@ P("## 一、必须老师补的成果硬缺项（B2，不可用“待确认”掩
 P("")
 P("| 序号 | 缺项/需老师提供 | 当前状态 | 缺什么 |")
 P("|---|---|---|---|")
-P("| 1 | 干渠山坡段（K0+000—K7+919，7.919 km）地面高程、设计水位与岩性 | 布置图/定线已完成（自布，待老师确认）；山坡段高程缺失，未编造 | 山坡段纵断面、跌水/陡槽级数与消能、土方；平原段已补算 |")
+P("| 1 | 干渠山坡段（K0+000—K7+919，7.919 km）地面高程、设计水位与岩性 | 布置图/定线已完成（自布，待老师确认）；§9B 第一段按 i=1/12115 与 1/5000 两版比选，117 桩号纵断面留空、未编造 | 山坡段地面线/比降/岩性、跌水/陡槽级数与消能；确认后重算表5-1 第一段、表6-1 与表7-1 |")
 P("| 2 | 1:25000 总体规划布置图（图4-51 或批准按地形图自布） | 自布布置图 PNG/PDF 已出（layout/，标“自布方案，待老师确认”） | 老师确认布置与支渠分水口位置；确认后复核干渠流量与断面 |")
 P("| 3 | 取水建筑物设计标准与渠首设计水位（两套口径） | 已按教材 P139~140 做拦河坝式取水型式说明与宽顶堰两套口径初算：口径一（任务书正常水位 43.0/坝顶 50.2/河底 30）B≈0.121 m；口径二（图注▽7.0，假设闸底 6.0）B≈5.674 m；均标待老师确认 | 选定渠首设计水位口径；洪水标准、坝高/堰顶、闸底高程、闸型、闸孔尺寸与孔数、消能防冲、基础处理 |")
-P("| 4 | 典型支渠首段还是典型支沟纵横断面（设计要求(5)与成果(4)矛盾） | 未定 | 图纸(4)对象；本稿仅做斗、农渠横断面与干渠纵断面数据 |")
-P("| 5 | 干渠平原段设计渠底/填挖口径与不淤流速处理 | 定线说明按“水位−地面”判为填方；按设计水深 1.80 m 反算渠底低于地面 0.02~0.99 m（全挖方，挖方约 6.99 万 m³）；i=1/12115 时 v=0.445 m/s < v_cd=1.176 m/s（不淤 FAIL） | 确认渠底/填挖口径；确认加大比降（C0=0.4 需约 1/1737）、衬砌或沉沙池方案 |")
+P("| 4 | 典型支渠首段还是典型支沟纵横断面（设计要求(5)与成果(4)矛盾） | 未定；§9B 已按三支首段 K0+000—K0+833、暂取 i=1/3000 做示意横断面与土方（表7-1 行 Z1），标待确认 | 图纸(4)对象与比降/断面；本稿另做斗、农渠横断面与干渠三节表5-1/6-1/7-1 |")
+P("| 5 | 干渠平原段设计渠底/填挖口径与不淤流速处理 | §9B 按最终版方法重算：i=1/12115 下各段 v 均 <v_cd（不淤不满足）、不冲满足；A0=43/7 两套水位与地面线均不闭合（填/挖差约 20 m）；土方满挖断面法 32.40 万 m³（未计填筑/清基），旧地面线法 6.99 万 m³ | 确认渠首水位 A0、比降/衬砌/沉沙、填挖与填筑/清基口径；详见 §9B 与 12 条缺数据 |")
 P("| 6 | 第 6 章（干渠、取水建筑物、布置、土方） | 已补干渠分段流量、平原段断面/水面线/土方、取水初算与山坡段方案说明；山坡段与取水尺寸仍缺 | 整章正文与图纸；依赖第 1、3、5 项确认 |")
 P("")
 P("**可交性判断：计算部分可交（计算稿/中间稿）；完整课设成果不可交（6 项设计内容缺 3 项、4 张图纸缺 3 张）。** 详见 `calculation_report.md` §10。")
@@ -1052,8 +1143,9 @@ W = R.append
 W("# calc_output_v3 说明（王欣妍 灌区灌溉系统规划设计·组6）")
 W("")
 W("- 本目录为 v3 计算成果；v1 `calc_output/`、v2 `calc_output_v2/` 原样保留未动。")
-W("- 文件：`calculation.json`（全部输入/中间量/结果）、`calculation_report.md`（开头含“8 章版复核口径核对”“老师答疑 L 更新说明（旧值→新值）”与“v2→v3 修正说明”，§9A 为干渠/取水/土方补充）、`doc_sync_notes.md`（给 8 章版文档的逐表取数说明）、`chart_data.csv`（逐日灌水率主方案与 5 月 108.5 两套 + 修正后事件表；q设/灌水率未受 L 更新与干渠补算影响）、`main_canal_profile.csv`（干渠逐桩号地面线/渠底线/水面线，314 行，供出图）、`pending_questions.md`、`self_check.md`、`README.md`、`design_input.json`（输入数据副本）、`layout/`（自布定线 CSV 与布置说明副本）、`water_calc/canal.py`（从 hydro-calc 仓库复制的渠道函数，零第三方依赖）、脚本 `calc_irrigation.py` / `main_canal.py` / `build_report.py` / `verify_calc.py` / `optimize_correction_v3.py`。")
+W("- 文件：`calculation.json`（全部输入/中间量/结果）、`calculation_report.md`（开头含“8 章版复核口径核对”“老师答疑 L 更新说明（旧值→新值）”与“v2→v3 修正说明”，§9A 为干渠/取水/土方补充）、`doc_sync_notes.md`（给 8 章版文档的逐表取数说明）、`chart_data.csv`（逐日灌水率主方案与 5 月 108.5 两套 + 修正后事件表；q设/灌水率未受 L 更新与干渠补算影响）、`main_canal_profile.csv`（干渠逐桩号地面线/渠底线/水面线，314 行，供出图）、`canal_sections.json`（干渠三节补算全部结果/差异/12 条缺数据）、`canal_profile_nodes.csv`（逐桩号两套 A0 水位/渠底/挖填，314 行）、`earthwork_summary.csv`（表7-1 土方）、`tables_ch5_ch7.md`（表5-1/6-1/7-1 可直接进文档）、`pending_questions.md`、`self_check.md`、`README.md`、`design_input.json`（输入数据副本）、`layout/`（自布定线 CSV 与布置说明副本）、`water_calc/canal.py`（从 hydro-calc 仓库复制的渠道函数，零第三方依赖）、脚本 `calc_irrigation.py` / `main_canal.py` / `main_canal_sections.py` / `build_report.py` / `verify_calc.py` / `optimize_correction_v3.py`。")
 W("- 8 章版口径核对（2026-12-21，已覆盖本目录）：早稻泡田期 4/13—4/24（12 d），灌水率修正后 T=10 d（4/13—4/22，q=0.324074）；新增修正前/后定额对照（早稻 141.66→143.80、棉花 170.54→173.95，差仅来自 ×1.05）；新增有效降雨按旬汇总（23 行/29 次/P0 430.23 mm=286.96 m³/亩）；逐表取数见 `doc_sync_notes.md`。")
+W("- 干渠三节补算（2026-12-21，按最终版方法，只借方法不抄数值）：新增 `canal_sections.json`、`canal_profile_nodes.csv`、`earthwork_summary.csv`、`tables_ch5_ch7.md` 与报告 §9B（表5-1 横断面、表6-1 纵断面、表7-1 土方）；n=0.025、J=1.25、平原 i=1/12115，第一段 i=1/12115/1/5000 两版比选；A0=43.0/7.0 两套并列；117 个山坡段桩号留空；未计堤身填筑与清基单列一行；`verify_calc.py` 增至 70 项。参考拆解文件 `ref_final_extract/` 未找到，列名按任务表号与既有体例拟定。")
 W("- 布置图与干渠定线更新（2026-12-21，已覆盖本目录）：按 `layout/ganqu_dingxian.csv` 补算干渠分段流量（渠首 Q=9.191657 m³/s、η干=0.877268、含干渠 η系 0.785428/加权 0.784693、总加权 η综 0.745459）、平原段断面（b=8.5 m、h=1.80 m、i=1/12115、不淤 FAIL）、平原段土方（全挖方约 6.99 万 m³、填方 0）与取水建筑物两套水位口径初算；山坡段 7.919 km 只做方案说明；面积口径 9.95 vs 12 万亩列为待确认。q设、Q田净、第 1—4 章与灌水率图未改。")
 W("- 老师答疑 L 更新（2026-12-20，已覆盖本目录）：L农=0.5 km、L斗=1.4 km（全长 1.8 km）、L支=0.8×全长（三支 3.92、一支 3.44、二支 4.08、四支 4.56 km）；同时工作农渠 15 条（3×5）。三支 Q支毛 2.042795→1.973721 m³/s，四支合计 8.347484→8.063543 m³/s，η系 0.865038→0.895311，加权 η综 0.820846→0.849750；斗渠 h 0.81→0.80 m、农渠 h 0.45→0.44 m。q设=0.571、Q田净=6.852、第 1—4 章与灌水率图未改。")
 W("- 复现（在本目录执行；`calc_irrigation.py` 默认读取同目录 `design_input.json` 并导入同目录 `water_calc/canal.py`，也可用环境变量 `HYDRO_CALC_ROOT` 指向 hydro-calc 仓库根目录）：")
@@ -1061,11 +1153,12 @@ W("")
 W("```bash")
 W("python3 calc_irrigation.py      # 生成 calculation.json 与 chart_data.csv（需 design_input.json + water_calc/canal.py，或 HYDRO_CALC_ROOT）")
 W("python3 build_report.py         # 生成 calculation_report.md / pending_questions.md / README.md（可选读取 ../calc_output_v2/calculation.json 作对照）")
-W("python3 verify_calc.py          # 62 项程序一致性检查并生成 self_check.md（只读 JSON/CSV，不依赖 water_calc）")
+W("python3 main_canal_sections.py  # 干渠三节（表5-1/6-1/7-1）补算，生成 canal_sections.json、canal_profile_nodes.csv、earthwork_summary.csv、tables_ch5_ch7.md")
+W("python3 verify_calc.py          # 70 项程序一致性检查并生成 self_check.md（只读 JSON/CSV，不依赖 water_calc）")
 W("python3 optimize_correction_v3.py  # 复核修正方案约束与“仅前移”试算证据")
 W("```")
 W("")
-W("- 自检定位：`verify_calc.py` 的 62 项为**程序一致性检查**，仅验证报告/CSV 与 `calculation.json` 内部一致，**不能替代原始资料与量纲核验**（任务书原件、教材原表、截图仍需人工核对）。")
+W("- 自检定位：`verify_calc.py` 的 70 项为**程序一致性检查**，仅验证报告/CSV 与 `calculation.json` 内部一致，**不能替代原始资料与量纲核验**（任务书原件、教材原表、截图仍需人工核对）。")
 W("")
 W("## 可交性判断（B2）")
 W("")
@@ -1115,7 +1208,7 @@ W("| 图纸(4) 典型支渠首段或支沟纵横断面 | 对象未定 | **缺**�
 W("")
 W("### 4. 建议誊清顺序")
 W("")
-W("1. 等老师确认参数/图4-51 → 冻结数值 → 重跑 `calc_irrigation.py`、`build_report.py`、`verify_calc.py`，确认 `self_check.md` 的 62 项程序一致性检查全部 PASS（不替代原始资料与量纲核验）；")
+W("1. 等老师确认参数/图4-51 → 冻结数值 → 重跑 `calc_irrigation.py`、`main_canal_sections.py`、`build_report.py`、`verify_calc.py`，确认 `self_check.md` 的 70 项程序一致性检查全部 PASS（不替代原始资料与量纲核验）；")
 W("2. 打印 `calculation_report.md` 与 `chart_data.csv` 作为底稿；")
 W("3. 先画图（HB 铅笔，图纸(2) 先画；图纸(1)(3)(4) 等条件）；")
 W("4. 再抄表格（中性笔），按上表 1—12 顺序，表号与正文引用一致；")
