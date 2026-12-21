@@ -428,7 +428,7 @@ GROUND = {k: (None if v is None else float(v)) for k, v in BASE["ground_endpoint
           if "+" in k}
 NODE_DEF = [
     ("0+000", "OA", "渠首（H进）", "H进=30.50=A—A河底30.00+拦河坝壅水0.50（宋文壅水为暂定值）"),
-    ("0+200", "OA", "集中跌差节点", "陡坡集中跌差8.30 m（30.50→22.20）；宋文未给0+200地面高程与陡坡结构尺寸"),
+    ("0+200", "OA", "集中跌差节点", "陡坡集中跌差8.30 m（30.50→22.20）；宋文未给0+200地面高程与陡坡结构尺寸；下游侧按地面约22.00 m 校核挖深约1.55 m（复核假定，不参与OA土方拆分）"),
     ("1+000", "OA/AB", "OA-AB分界", "宋文OA终点挖深1.72 m、AB起点挖深1.72 m"),
     ("4+000", "AB/BC", "AB-BC分界", "宋文AB终点/BC起点挖深1.12 m"),
     ("7+200", "BC/CD", "BC-CD分界", "宋文BC终点/CD起点挖深1.20 m"),
@@ -453,7 +453,10 @@ for sta, seg, typ, note in NODE_DEF:
 
 # =====================================================================
 # 7. 土方（宋平均断面法：S=b·h_cut+m·h_cut²；V=(F0+F1)/2×L）
+#    挖深与表6-1纵断面同源：同桩号只取一个挖深（分界桩按上游段hd），
+#    下一段起点沿用同一挖深（宋文：OA终点1.72=AB起点1.72 等）。
 # =====================================================================
+CUT_BY_STA = {n["sta"]: n["cut_depth_m"] for n in profile_nodes if n["cut_depth_m"] is not None}
 EW_DEF = [
     ("OA", "0+000—1+000", 1000.0, "OA", "0+000", "1+000"),
     ("AB", "1+000—4+000", 3000.0, "AB", "1+000", "4+000"),
@@ -464,18 +467,25 @@ EW_DEF = [
 earth_rows = []
 for name, rng, L, seg, a, b in EW_DEF:
     sec = sections[seg]
-    # 每段两端均按本段 hd 计算渠底与挖深（地面高程照宋固定）
-    bed_a = WL[a] - sec["hd"]
-    bed_b = WL[b] - sec["hd"]
-    ha = GROUND[a] - bed_a
-    hb = GROUND[b] - bed_b
-    Sa = sec["b"] * ha + sec["m"] * ha ** 2
-    Sb = sec["b"] * hb + sec["m"] * hb ** 2
-    V = (Sa + Sb) / 2 * L
+    ha = CUT_BY_STA[a]
+    hb = CUT_BY_STA[b]
+    Sa = round(sec["b"] * ha + sec["m"] * ha ** 2, 4)
+    Sb = round(sec["b"] * hb + sec["m"] * hb ** 2, 4)
+    V = round((Sa + Sb) / 2 * L, 1)
     earth_rows.append({"name": name, "range": rng, "L_m": L, "section": seg, "b": sec["b"], "m": sec["m"],
-                       "hd": sec["hd"], "cut_start": round(ha, 3), "cut_end": round(hb, 3), "S_start": round(Sa, 2),
-                       "S_end": round(Sb, 2), "volume_m3": round(V, 1)})
-earth_total = sum(r["volume_m3"] for r in earth_rows)
+                       "hd": sec["hd"], "cut_start": round(ha, 3), "cut_end": round(hb, 3),
+                       "S_start": Sa, "S_end": Sb, "volume_m3": V})
+earth_total = round(sum(r["volume_m3"] for r in earth_rows), 1)
+
+# OA 含 0+200 集中跌差（8.30 m）：主值按宋法整段线性平均 1.25→1.97；
+# 若按 0+200 下游侧地面约22.00 m（挖深约1.55 m）拆分，仅作敏感性参考，不采用。
+_oa_b, _oa_m = sections["OA"]["b"], sections["OA"]["m"]
+_s0 = round(_oa_b * 1.25 + _oa_m * 1.25 ** 2, 4)
+_s2 = round(_oa_b * 1.55 + _oa_m * 1.55 ** 2, 4)
+_s1 = round(_oa_b * 1.97 + _oa_m * 1.97 ** 2, 4)
+_oa_split = round((_s0 + _s2) / 2 * 200 + (_s2 + _s1) / 2 * 800, 1)
+_song_cut = {"0+000": 1.10, "1+000": 1.72, "4+000": 1.12, "7+200": 1.20,
+             "10+400": 2.10, "11+100": 1.95}
 
 # =====================================================================
 # 8. 输出 JSON
@@ -535,10 +545,25 @@ OUT = {
     "sections": sections,
     "profile_nodes": profile_nodes,
     "earthwork": {
-        "rows": earth_rows, "total_m3": round(earth_total, 1),
+        "rows": earth_rows, "total_m3": earth_total,
+        "cut_depths_stations_m": CUT_BY_STA,
+        "source_convention": "土方挖深与表6-1纵断面节点挖深同源（同桩号单一挖深）；分界桩按上游段断面hd计（1+000用OA、4+000用AB、7+200用BC、10+400用CD），下一段起点沿用同一挖深；与宋文土方章'OA终点1.72=AB起点1.72、AB终点1.12=BC起点1.12、BC终点1.20=CD起点1.20'的单一挖深做法一致。",
+        "song_original_cut_depths_m": _song_cut,
+        "oa_0_200": {
+            "note": "OA 段含 0+200 集中跌差8.30 m；主值沿用宋法整段0+000—1+000线性平均1.25→1.97。0+200下游侧按地面约22.00 m校核挖深约1.55 m；宋文未给0+200地面与陡坡结构尺寸，不拆分、不编造。",
+            "ground_0_200_assumed_m": 22.0,
+            "cut_0_200_downstream_assumed_m": 1.55,
+            "split_reference_m3": _oa_split,
+            "adopted_m3": earth_rows[0]["volume_m3"],
+            "split_delta_m3": round(_oa_split - earth_rows[0]["volume_m3"], 1),
+            "total_with_split_reference_m3": round(earth_total + (_oa_split - earth_rows[0]["volume_m3"]), 1),
+        },
         "typical_branch": {"status": "待补", "song_reference_m3": 1655,
-                           "note": "宋文仅给典型三支首段1655 m³，未给长度/比降/糙率/断面，无法按新数据复算，不编造"},
-        "method": "S=b·h_cut+m·h_cut²；V=(F0+F1)/2×L（宋七平均断面法）",
+                           "note": "宋文仅给典型三支首段1655 m³，未给长度/比降/糙率/断面，无法按新数据复算，不编造；单列，不计入干渠合计"},
+        "song_reference_total_m3": 73434,
+        "diff_vs_song_m3": round(earth_total - 73434, 1),
+        "diff_vs_song_pct": round((earth_total - 73434) / 73434 * 100, 1),
+        "method": "S=b·h_cut+m·h_cut²；V=(F0+F1)/2×L（宋七平均断面法）；挖深与纵断面同源，S保留4位、V保留1位",
     },
     "missing_from_song": BASE["missing_from_song"],
 }
@@ -564,9 +589,10 @@ with open(os.path.join(HERE, "earthwork_summary.csv"), "w", encoding="utf-8-sig"
     for i, r in enumerate(earth_rows, 1):
         w.writerow([i, r["name"], r["range"], int(r["L_m"]), r["section"], f"{r['b']:.2f}", f"{r['m']:.2f}",
                     f"{r['hd']:.2f}", f"{r['cut_start']:.3f}", f"{r['cut_end']:.3f}",
-                    f"{r['S_start']:.2f}", f"{r['S_end']:.2f}", f"{r['volume_m3']:.1f}",
-                    "地面端点照宋反算" if r["name"] in ("OA", "退水段") else "地面端点照宋"])
+                    f"{r['S_start']:.4f}", f"{r['S_end']:.4f}", f"{r['volume_m3']:.1f}",
+                    "挖深与纵断面同源（同桩号单一挖深）"])
     w.writerow(["合计", "干渠全线（OA+AB+BC+CD+退水段）", "0+000—11+100", 11100, "—", "", "", "", "", "", "", "",
                 f"{earth_total:.1f}", "宋平均断面法；未含典型三支首段"])
-    w.writerow(["—", "典型三支首段", "—", "", "", "", "", "", "", "", "", "", "", "宋文仅给1655 m³，缺长度/比降/断面，待补不编"])
+    w.writerow(["—", "典型三支首段（单列，不计入干渠合计）", "—", "", "", "", "", "", "", "", "", "", "",
+                "宋文仅给1655 m³，缺长度/比降/断面，待补不编"])
 print("calculation.json / CSV written; qd=%.6f qmax=%.6f qmin=%.6f earth=%.1f" % (q_design, q_max, q_min, earth_total))

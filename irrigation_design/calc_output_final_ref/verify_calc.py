@@ -616,36 +616,51 @@ check("H8 纵断面节点水位不随两组替换数据变化（与宋节点相�
       [n["water_level_m"] for n in PN] == [30.50, 22.20, 21.88, 20.68, 19.40, 17.80, 17.45])
 
 # =====================================================================
-# I. 土方
+# I. 土方（挖深表与纵断面同源：同桩号只取一个挖深）
 # =====================================================================
 EW = D["earthwork"]
+CUT_STA = {n["sta"]: n["cut_depth_m"] for n in PN if n["cut_depth_m"] is not None}
 ew_err = []
 for r in EW["rows"]:
     a, b = r["range"].split("—")
     seg = r["section"]
     sec = SEC[seg]
-    bed_a = WL[a] - sec["hd"]
-    bed_b = WL[b] - sec["hd"]
-    ha = GROUND[a] - bed_a
-    hb = GROUND[b] - bed_b
-    Sa = sec["b"] * ha + sec["m"] * ha ** 2
-    Sb = sec["b"] * hb + sec["m"] * hb ** 2
-    V = (Sa + Sb) / 2 * r["L_m"]
+    ha, hb = CUT_STA[a], CUT_STA[b]
+    Sa = round(sec["b"] * ha + sec["m"] * ha ** 2, 4)
+    Sb = round(sec["b"] * hb + sec["m"] * hb ** 2, 4)
+    V = round((Sa + Sb) / 2 * r["L_m"], 1)
     exp = {"cut_start": ha, "cut_end": hb, "S_start": Sa, "S_end": Sb, "volume_m3": V}
     for k, val in exp.items():
-        if not close(r[k], round(val, 3 if "cut" in k else (2 if k.startswith("S") else 1)),
-                     max(0.06, abs(val) * 1e-5)):
+        if not close(r[k], val, 1e-6):
             ew_err.append((r["name"], k, r[k], val))
-check("I1 五段土方平均断面法 S=bh+mh²、V=(S0+S1)/2×L 复算一致", not ew_err, str(ew_err[:3]))
-check("I2 土方合计=84374.3 m³（OA10244.6/AB26725.3/BC17512.1/CD22809.6/退水7082.7）",
-      close(EW["total_m3"], 84374.3, 0.1) and close(sum(r["volume_m3"] for r in EW["rows"]), 84374.3, 0.1)
-      and [round(r["volume_m3"], 1) for r in EW["rows"]] == [10244.6, 26725.3, 17512.1, 22809.6, 7082.7])
-check("I3 分段端点挖深与纵断面节点一致（每段按本段hd）",
-      close(EW["rows"][0]["cut_start"], 1.25, 0.01) and close(EW["rows"][0]["cut_end"], 1.97, 0.01)
-      and close(EW["rows"][1]["cut_start"], 1.87, 0.01) and close(EW["rows"][3]["cut_end"], 2.20, 0.01)
-      and close(EW["rows"][4]["cut_end"], 2.05, 0.01))
-check("I4 土方合计非抄宋（84374≠宋73434）", abs(EW["total_m3"] - 73434) > 1000)
-check("I5 典型三支首段列待补、不编造（宋参考1655 m³）",
+check("I1 五段土方平均断面法 S=bh+mh²、V=(S0+S1)/2×L 复算一致（S保留4位）", not ew_err, str(ew_err[:3]))
+check("I2 土方合计=89631.0 m³（OA10244.6/AB27991.2/BC19404.8/CD24907.7/退水7082.7）",
+      close(EW["total_m3"], 89631.0, 0.05) and close(sum(r["volume_m3"] for r in EW["rows"]), 89631.0, 0.05)
+      and [round(r["volume_m3"], 1) for r in EW["rows"]] == [10244.6, 27991.2, 19404.8, 24907.7, 7082.7])
+check("I3 挖深表与土方表同源：各段起/终点挖深=纵断面同桩号节点挖深",
+      all(close(r["cut_start"], CUT_STA[r["range"].split("—")[0]], 1e-9)
+          and close(r["cut_end"], CUT_STA[r["range"].split("—")[1]], 1e-9) for r in EW["rows"])
+      and [CUT_STA[k] for k in ("0+000", "1+000", "4+000", "7+200", "10+400", "11+100")]
+      == [1.25, 1.97, 1.27, 1.35, 2.20, 2.05])
+check("I4 同桩号不再出现第二套挖深（AB/BC/CD起点=1.97/1.27/1.35，非1.87/1.07/1.10）",
+      close(EW["rows"][1]["cut_start"], 1.97, 1e-9) and close(EW["rows"][2]["cut_start"], 1.27, 1e-9)
+      and close(EW["rows"][3]["cut_start"], 1.35, 1e-9)
+      and not (close(EW["rows"][1]["cut_start"], 1.87, 0.01) or close(EW["rows"][2]["cut_start"], 1.07, 0.01)
+               or close(EW["rows"][3]["cut_start"], 1.10, 0.01)))
+check("I5 宋文原挖深连续单一：1+000 1.72、4+000 1.12、7+200 1.20、10+400 2.10（0+000 1.10、11+100 1.95反算）",
+      EW["song_original_cut_depths_m"] == {"0+000": 1.10, "1+000": 1.72, "4+000": 1.12, "7+200": 1.20,
+                                           "10+400": 2.10, "11+100": 1.95}
+      and B["song_original_cut_depths"]["1+000"] == 1.72)
+check("I6 OA 主值=整段线性平均1.25→1.97=10244.6；0+200不拆分（拆分参考10811.3，+566.7）",
+      close(EW["rows"][0]["volume_m3"], 10244.6, 0.05)
+      and close(EW["oa_0_200"]["split_reference_m3"], 10811.3, 0.05)
+      and close(EW["oa_0_200"]["split_delta_m3"], 566.7, 0.05)
+      and close(EW["oa_0_200"]["total_with_split_reference_m3"], 90197.7, 0.05)
+      and "不拆分" in EW["oa_0_200"]["note"])
+check("I7 土方合计非抄宋（89631≠宋73434，+16197/+22.1%）",
+      abs(EW["total_m3"] - 73434) > 1000 and close(EW["diff_vs_song_m3"], 16197.0, 0.1)
+      and close(EW["diff_vs_song_pct"], 22.1, 0.05))
+check("I8 典型三支首段单列待补、不编造（宋参考1655 m³）",
       EW["typical_branch"]["status"] == "待补" and EW["typical_branch"]["song_reference_m3"] == 1655
       and "不编造" in EW["typical_branch"]["note"])
 
@@ -667,9 +682,12 @@ check("J2 canal_profile_nodes.csv 7行与JSON一致（含0+200留空）",
 
 with open(os.path.join(HERE, "earthwork_summary.csv"), encoding="utf-8-sig") as f:
     ew_csv = list(csv.DictReader(f))
-check("J3 earthwork_summary.csv 5段+合计+典型三支待补行与JSON一致",
+check("J3 earthwork_summary.csv 5段+合计+典型三支待补行与JSON一致（AB/BC/CD起点=1.97/1.27/1.35）",
       len(ew_csv) == 7 and close(float(ew_csv[0]["挖方V(m³)"]), EW["rows"][0]["volume_m3"], 1e-9)
       and close(float(ew_csv[4]["挖方V(m³)"]), EW["rows"][4]["volume_m3"], 1e-9)
+      and close(float(ew_csv[1]["起点挖深(m)"]), 1.97, 1e-9)
+      and close(float(ew_csv[2]["起点挖深(m)"]), 1.27, 1e-9)
+      and close(float(ew_csv[3]["起点挖深(m)"]), 1.35, 1e-9)
       and ew_csv[5]["分段"].startswith("干渠全线") and close(float(ew_csv[5]["挖方V(m³)"]), EW["total_m3"], 1e-9)
       and "待补" in ew_csv[6]["备注"])
 
@@ -678,11 +696,12 @@ tbl_txt = open(os.path.join(HERE, "tables_ch2_ch7.md"), encoding="utf-8").read()
 rep_txt = open(os.path.join(HERE, "calculation_report.md"), encoding="utf-8").read()
 check("J4 compare_with_song.md 含宋/新并排、结构一致与差异归因",
       all(k in cmp_txt for k in ("宋最终版", "王欣妍重算", "结构一致", "差异归因", "蒸发量", "种植比例", "未能对照")))
-check("J5 tables_ch2_ch7.md 含表2-1-1-1至表7-1各表号",
+check("J5 tables_ch2_ch7.md 含表2-1-1-1至表7-1各表号（含表7-1A挖深同源核对）",
       all(k in tbl_txt for k in ("表2-1-1-1", "表2-1-1", "表2-1-3", "表3-1", "表3-3", "表3-4", "表3-5",
-                                 "表4-1", "表4-2", "表5-1", "表6-1", "表7-1")))
-check("J6 calculation_report.md 含框架说明、替换数据、缺失项与闭合差",
-      all(k in rep_txt for k in ("按宋振阳组4最终版框架重算", "替换蒸发量", "替换种植比例", "缺失", "闭合差", "84374.3")))
+                                 "表4-1", "表4-2", "表5-1", "表6-1", "表7-1A", "表7-1")))
+check("J6 calculation_report.md 含框架说明、替换数据、缺失项、闭合差与最终土方89631.0",
+      all(k in rep_txt for k in ("按宋振阳组4最终版框架重算", "替换蒸发量", "替换种植比例", "缺失", "闭合差",
+                                 "89631.0", "同源", "10811.3")))
 check("J7 宋原值仅作对照列，未作为本稿结果（ET/q设/Q渠首/土方均不同）",
       close(D["early_rice"]["ET_total_mm"], 259.61, 0.01) and abs(M["q_design"] - 0.482253) > 0.1
       and abs(MF["Q_head"] - 7.632) > 1.0 and abs(EW["total_m3"] - 73434) > 1000)
