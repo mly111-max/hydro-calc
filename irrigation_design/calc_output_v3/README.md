@@ -1,7 +1,8 @@
 # calc_output_v3 说明（王欣妍 灌区灌溉系统规划设计·组6）
 
 - 本目录为 v3 计算成果；v1 `calc_output/`、v2 `calc_output_v2/` 原样保留未动。
-- 文件：`calculation.json`（全部输入/中间量/结果）、`calculation_report.md`（开头含“老师答疑 L 更新说明（旧值→新值）”与“v2→v3 修正说明”，§9A 为干渠/取水/土方补充）、`chart_data.csv`（逐日灌水率主方案与 5 月 108.5 两套 + 修正后事件表；q设/灌水率未受 L 更新与干渠补算影响）、`main_canal_profile.csv`（干渠逐桩号地面线/渠底线/水面线，314 行，供出图）、`pending_questions.md`、`self_check.md`、`README.md`、`design_input.json`（输入数据副本）、`layout/`（自布定线 CSV 与布置说明副本）、`water_calc/canal.py`（从 hydro-calc 仓库复制的渠道函数，零第三方依赖）、脚本 `calc_irrigation.py` / `main_canal.py` / `build_report.py` / `verify_calc.py` / `optimize_correction_v3.py`。
+- 文件：`calculation.json`（全部输入/中间量/结果）、`calculation_report.md`（开头含“8 章版复核口径核对”“老师答疑 L 更新说明（旧值→新值）”与“v2→v3 修正说明”，§9A 为干渠/取水/土方补充）、`doc_sync_notes.md`（给 8 章版文档的逐表取数说明）、`chart_data.csv`（逐日灌水率主方案与 5 月 108.5 两套 + 修正后事件表；q设/灌水率未受 L 更新与干渠补算影响）、`main_canal_profile.csv`（干渠逐桩号地面线/渠底线/水面线，314 行，供出图）、`pending_questions.md`、`self_check.md`、`README.md`、`design_input.json`（输入数据副本）、`layout/`（自布定线 CSV 与布置说明副本）、`water_calc/canal.py`（从 hydro-calc 仓库复制的渠道函数，零第三方依赖）、脚本 `calc_irrigation.py` / `main_canal.py` / `build_report.py` / `verify_calc.py` / `optimize_correction_v3.py`。
+- 8 章版口径核对（2026-12-21，已覆盖本目录）：早稻泡田期 4/13—4/24（12 d），灌水率修正后 T=10 d（4/13—4/22，q=0.324074）；新增修正前/后定额对照（早稻 141.66→143.80、棉花 170.54→173.95，差仅来自 ×1.05）；新增有效降雨按旬汇总（23 行/29 次/P0 430.23 mm=286.96 m³/亩）；逐表取数见 `doc_sync_notes.md`。
 - 布置图与干渠定线更新（2026-12-21，已覆盖本目录）：按 `layout/ganqu_dingxian.csv` 补算干渠分段流量（渠首 Q=9.191657 m³/s、η干=0.877268、含干渠 η系 0.785428/加权 0.784693、总加权 η综 0.745459）、平原段断面（b=8.5 m、h=1.80 m、i=1/12115、不淤 FAIL）、平原段土方（全挖方约 6.99 万 m³、填方 0）与取水建筑物两套水位口径初算；山坡段 7.919 km 只做方案说明；面积口径 9.95 vs 12 万亩列为待确认。q设、Q田净、第 1—4 章与灌水率图未改。
 - 老师答疑 L 更新（2026-12-20，已覆盖本目录）：L农=0.5 km、L斗=1.4 km（全长 1.8 km）、L支=0.8×全长（三支 3.92、一支 3.44、二支 4.08、四支 4.56 km）；同时工作农渠 15 条（3×5）。三支 Q支毛 2.042795→1.973721 m³/s，四支合计 8.347484→8.063543 m³/s，η系 0.865038→0.895311，加权 η综 0.820846→0.849750；斗渠 h 0.81→0.80 m、农渠 h 0.45→0.44 m。q设=0.571、Q田净=6.852、第 1—4 章与灌水率图未改。
 - 复现（在本目录执行；`calc_irrigation.py` 默认读取同目录 `design_input.json` 并导入同目录 `water_calc/canal.py`，也可用环境变量 `HYDRO_CALC_ROOT` 指向 hydro-calc 仓库根目录）：
@@ -9,11 +10,11 @@
 ```bash
 python3 calc_irrigation.py      # 生成 calculation.json 与 chart_data.csv（需 design_input.json + water_calc/canal.py，或 HYDRO_CALC_ROOT）
 python3 build_report.py         # 生成 calculation_report.md / pending_questions.md / README.md（可选读取 ../calc_output_v2/calculation.json 作对照）
-python3 verify_calc.py          # 59 项程序一致性检查并生成 self_check.md（只读 JSON/CSV，不依赖 water_calc）
+python3 verify_calc.py          # 62 项程序一致性检查并生成 self_check.md（只读 JSON/CSV，不依赖 water_calc）
 python3 optimize_correction_v3.py  # 复核修正方案约束与“仅前移”试算证据
 ```
 
-- 自检定位：`verify_calc.py` 的 59 项为**程序一致性检查**，仅验证报告/CSV 与 `calculation.json` 内部一致，**不能替代原始资料与量纲核验**（任务书原件、教材原表、截图仍需人工核对）。
+- 自检定位：`verify_calc.py` 的 62 项为**程序一致性检查**，仅验证报告/CSV 与 `calculation.json` 内部一致，**不能替代原始资料与量纲核验**（任务书原件、教材原表、截图仍需人工核对）。
 
 ## 可交性判断（B2）
 
@@ -63,7 +64,7 @@ python3 optimize_correction_v3.py  # 复核修正方案约束与“仅前移”�
 
 ### 4. 建议誊清顺序
 
-1. 等老师确认参数/图4-51 → 冻结数值 → 重跑 `calc_irrigation.py`、`build_report.py`、`verify_calc.py`，确认 `self_check.md` 的 59 项程序一致性检查全部 PASS（不替代原始资料与量纲核验）；
+1. 等老师确认参数/图4-51 → 冻结数值 → 重跑 `calc_irrigation.py`、`build_report.py`、`verify_calc.py`，确认 `self_check.md` 的 62 项程序一致性检查全部 PASS（不替代原始资料与量纲核验）；
 2. 打印 `calculation_report.md` 与 `chart_data.csv` 作为底稿；
 3. 先画图（HB 铅笔，图纸(2) 先画；图纸(1)(3)(4) 等条件）；
 4. 再抄表格（中性笔），按上表 1—12 顺序，表号与正文引用一致；

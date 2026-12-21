@@ -345,6 +345,8 @@ def cotton_pack(stages, rain, theta, alpha_mode):
 # 4. 灌水事件与修正方案
 # =====================================================================
 MAIN_CORRECTIONS = {
+    # 早稻泡田：泡田期 4/13—4/24（12 d，4/24 结束、4/25 复苗）；灌水率修正时灌水延续时间 T 由原定 12 d 调为 10 d
+    # （4/13—4/22），仍在任务书建议 8~12 d 与 ±20%（10~14 d）内；用于消除 4/25—4/27 的 3 d 短停水并保持最小比≥0.35×q设。
     ("早稻", "泡田", "1972-04-13"): (0, 10, 1.0),
     ("早稻", "生育期", "1972-04-25"): (+3, 4, 1.0),
     ("早稻", "生育期", "1972-05-02"): (0, 5, 1.0),
@@ -862,6 +864,80 @@ RATE_MAIN["T_taskbook_ranges"] = {
     "说明": "同时满足教材 p.89 相对原定 ±20%；表2-38 更宽区间（水稻泡田 5~15、棉花泡田 10~20）自动满足。",
 }
 
+def quota_summary(rate):
+    """修正前/修正后定额对照（按作物），并列出定额调整来源。
+
+    修正后定额 = 修正前定额 × 各次 quota_mult；与降雨、排水、泡田、有效降雨合并无关。
+    合计同时给出“全精度求和后四舍五入”与“分项先舍入再相加”两个数，避免 0.01 显示差。
+    """
+    out = {}
+    for c in CROPS:
+        eb = [e for e in rate["events_before"] if e["crop"] == c]
+        ea = [e for e in rate["events_after"] if e["crop"] == c]
+        b = sum(e["quota_m3mu"] for e in eb)
+        a = sum(e["quota_new_m3mu"] for e in ea)
+        bg = sum(e["quota_m3mu"] for e in eb if e["kind"] != "泡田")
+        ag = sum(e["quota_new_m3mu"] for e in ea if e["kind"] != "泡田")
+        adj = [{
+            "kind": e["kind"], "orig_date": e["orig_date"], "new_date": e["new_date"],
+            "quota_mult": e["quota_mult"], "orig_quota_m3mu": e["orig_quota_m3mu"],
+            "quota_new_m3mu": e["quota_new_m3mu"],
+            "delta_m3mu": e["quota_new_m3mu"] - e["orig_quota_m3mu"],
+        } for e in ea if abs(e["quota_new_m3mu"] - e["orig_quota_m3mu"]) > 1e-12]
+        out[c] = {
+            "before_total_m3mu": b,
+            "after_total_m3mu": a,
+            "before_growth_m3mu": bg,
+            "after_growth_m3mu": ag,
+            "delta_total_m3mu": a - b,
+            "delta_growth_m3mu": ag - bg,
+            "before_total_display": round(b + 1e-12, 2),
+            "after_total_display": round(a + 1e-12, 2),
+            "after_growth_display": round(ag + 1e-12, 2),
+            "after_sum_of_rounded_events": round(sum(round(e["quota_new_m3mu"], 2) for e in ea), 2),
+            "before_sum_of_rounded_events": round(sum(round(e["quota_m3mu"], 2) for e in eb), 2),
+            "quota_adjustments": adj,
+            "delta_source": "仅来自灌水率修正的定额倍率（|倍率−1|≤10%）；降雨、排水、泡田定额与有效降雨合并均未改变",
+        }
+    return out
+
+
+def xun_rows_cotton(stages, evs):
+    """棉花期（4/21—11/6）有效降雨按“生育阶段×旬”汇总；事件按记入日（最后一天）归行。"""
+    rows = []
+    for s in stages:
+        cur_key, cur_days = None, []
+        for d in s["days"]:
+            xun = "上旬" if d.day <= 10 else ("中旬" if d.day <= 20 else "下旬")
+            key = (d.month, xun)
+            if key != cur_key:
+                if cur_days:
+                    rows.append((s["stage"], cur_key, cur_days))
+                cur_key, cur_days = key, []
+            cur_days.append(d)
+        if cur_days:
+            rows.append((s["stage"], cur_key, cur_days))
+    out = []
+    for stage, (m, xun), days in rows:
+        a, b = dstr(days[0]), dstr(days[-1])
+        es = [e for e in evs if a <= e["end"] <= b]
+        out.append({
+            "stage": stage, "month": m, "xun": xun,
+            "start": a, "end": b,
+            "n_events": len(es),
+            "n_events_nonzero": sum(1 for e in es if e["Pe_mm"] > 0),
+            "P0_mm": round(sum(e["Pe_mm"] for e in es) + 1e-12, 2),
+            "P0_m3mu": round(sum(e["Pe_m3mu"] for e in es) + 1e-12, 4),
+            "events": [{"start": e["start"], "end": e["end"], "rain_mm": round(e["rain_mm"], 1),
+                        "coef": e["coef"], "Pe_mm": round(e["Pe_mm"], 2)} for e in es],
+        })
+    return out
+
+
+QUOTA_MAIN = quota_summary(RATE_MAIN)
+XUN_COTTON = xun_rows_cotton(COTTON_STAGES, COTTON_MAIN["theta50_alpha_mid"]["effective_rainfall_events"])
+XUN_COTTON = [r for r in XUN_COTTON if r["end"] >= "1972-04-21"]
+
 # 修正前敏感性：仅 h0/θ̄/α（Table A-3，结论限定为“仅对这三个参数无影响”）
 def unadjusted_metrics(early_pack, cotton_pack_obj):
     ev = build_events(early_pack["events"], cotton_pack_obj["events"])
@@ -999,6 +1075,7 @@ RATE_ALT["design_q_30th"] = RATE_ALT["metrics_after"]["q30"]
 RATE_ALT["design_q_note"] = "5 月按 108.5 时第 30 位仍为 0.572917，q设仍取 0.571，故支渠流量与断面不变。"
 RATE_ALT["cumulative_table"] = cumulative_table(RATE_ALT["daily_after"],
                                                 [1, 5, 10, 15, 20, 25, 26, 27, 28, 29, 30, 31, 32, 35, 40, 50, 60, 80, 100])
+QUOTA_ALT = quota_summary(RATE_ALT)
 CANALS_ALT = compute_canals(RATE_ALT["design_q"])
 assert abs(CANALS_ALT["total_branch_gross_m3s"] - CANALS_MAIN["total_branch_gross_m3s"]) < 1e-12
 
@@ -1134,6 +1211,10 @@ RESULT = {
             "L支=0.8×全长（三支 3.92、一支 3.44、二支 4.08、四支 4.56 km）；同时工作农渠 15 条（3×5）；已重算覆盖 v3",
             "布置图与干渠定线补算（2026-12-21）：干渠分段 Q/σ/Q毛、渠首 9.191657 m³/s、η干=0.877268、含干渠 η系/η综；"
             "平原段 b=8.5 m/h=1.80 m/i=1/12115 断面与水面线、土方（全挖方 6.99 万 m³）；取水建筑物两套水位口径初算；山坡段只做方案说明",
+            "8章版口径核对（2026-12-21，覆盖 v3）：早稻泡田期 4/13—4/24（12 d，4/24 结束、4/25 复苗），"
+            "灌水率修正后灌水延续时间 T=10 d（4/13—4/22，q=0.324074），与原设定 12 d 的差异在表 3-5/表 A-5 及正文注明；"
+            "新增 quota_summary 区分修正前/修正后定额（早稻 141.66→143.80、棉花 170.54→173.95），差异仅来自修正倍率 ×1.05；"
+            "新增有效降雨按旬汇总（23 行/29 次/P0 430.23 mm=286.96 m³/亩）；q设、渠道流量、断面、干渠成果不变",
         ],
         "L_update": "2026-12-20 老师答疑：Q田净_i=q设×A支；Q农净=Q田净_i/(15×η田)；L农=0.5、L斗=1.4、L支=0.8×全长；"
                     "总加权 η综=ΣQ田净/ΣQ支毛。",
@@ -1159,7 +1240,16 @@ RESULT = {
         "stages": [{k: v for k, v in s.items() if k != "days"} | {"dates": f"{dstr(s['days'][0])}~{dstr(s['days'][-1])}"}
                    for s in EARLY_STAGES],
         "soak": {"start": "1972-04-13", "end": "1972-04-24", "days": 12,
-                 "quota_m3mu": 70.0, "rain_mm_not_deducted": SOAK_RAIN_MM},
+                 "T_original_days": 12, "T_final_days": 10, "T_application_start": "1972-04-13",
+                 "T_application_end": "1972-04-22",
+                 "quota_m3mu": 70.0,
+                 "q_original_m3s_wanmu": K_Q * ALPHA["早稻"] * 70.0 / 12.0,
+                 "q_final_m3s_wanmu": K_Q * ALPHA["早稻"] * 70.0 / 10.0,
+                 "rain_mm_not_deducted": SOAK_RAIN_MM,
+                 "T_source": "最终口径 T=10 d（q=0.324074）来自 v3 灌水率修正（M2）：泡田期仍为 4/13—4/24 共 12 d、4/24 泡田结束、4/25 复苗；"
+                             "灌水延续时间 T 由原设定 12 d 调为 10 d（4/13—4/22），仍在任务书建议 8~12 d 与 ±20% 内；"
+                             "目的：若保持 T=12 且早稻 4/25 后移至 4/28，则 4/25—4/27 出现 3 d 短停水；若 4/25 不动则最小 q=0.178463 低于 0.35×q设。"
+                             "任务书/老师答疑未规定泡田 T 必须取 12，原设定 12 d 已按 M2 调整为 10 d 并在表 3-5 与表 A-5 记录。"},
         "variants": EARLY_MAIN,
         "comparison_forced_drainage": EARLY_FORCED,
         "decomposition_h0_10": DECOMP,
@@ -1173,6 +1263,23 @@ RESULT = {
         "ET_total_m3mu": COTTON_ET_TOTAL,
         "stages": [{k: v for k, v in s.items() if k != "days"} | {"dates": f"{dstr(s['days'][0])}~{dstr(s['days'][-1])}"}
                    for s in COTTON_STAGES],
+        "effective_rainfall_summary": {
+            "all_period_events": len(COTTON_MAIN["theta50_alpha_mid"]["effective_rainfall_events"]),
+            "all_period_Pe_mm": COTTON_MAIN["theta50_alpha_mid"]["Pe_total_mm_all"],
+            "all_period_Pe_m3mu": COTTON_MAIN["theta50_alpha_mid"]["Pe_total_m3mu_all"],
+            "cotton_period_events": len([e for e in COTTON_MAIN["theta50_alpha_mid"]["effective_rainfall_events"] if e["end"] >= "1972-04-21"]),
+            "cotton_period_zero_pe_events": len([e for e in COTTON_MAIN["theta50_alpha_mid"]["effective_rainfall_events"] if e["end"] >= "1972-04-21" and e["Pe_mm"] == 0]),
+            "cotton_period_nonzero_pe_events": len([e for e in COTTON_MAIN["theta50_alpha_mid"]["effective_rainfall_events"] if e["end"] >= "1972-04-21" and e["Pe_mm"] > 0]),
+            "cotton_period_Pe_mm": COTTON_MAIN["theta50_alpha_mid"]["Pe_total_mm_cotton"],
+            "cotton_period_Pe_m3mu": COTTON_MAIN["theta50_alpha_mid"]["Pe_total_m3mu_cotton"],
+            "xun_rows": len(XUN_COTTON),
+            "calendar_xun": 20,
+            "stage_splits": len(XUN_COTTON) - 20,
+            "by_xun": XUN_COTTON,
+            "note": "29 次=连续有雨日合并、记最后一天后的有效降雨事件数（含 <5 mm 记 0 的 9 次，非零 20 次）；"
+                    "表 3-1 按“生育阶段×旬”拆为 23 行（20 个日历旬在 6 月中旬、7 月下旬、8 月下旬按阶段边界拆 3 处）；"
+                    "事件按记入的最后一天归入所在行，故 23 行≠29 次，行内次数列求和=29。",
+        },
         "variants": COTTON_MAIN,
         "may108": {
             "variants": COTTON_ALT,
@@ -1181,6 +1288,12 @@ RESULT = {
     },
     "irrigation_rate": {
         **RATE_MAIN,
+        "quota_summary": QUOTA_MAIN,
+        "quota_summary_may108": QUOTA_ALT,
+        "quota_summary_note": "修正前=逐日水量平衡设计制度定额；修正后=灌水率修正表（±10% 定额倍率）定额。"
+                              "早稻 141.6616→143.7960（全精度显示 143.80；分项舍入和 143.79），差 +2.1344 全部来自 6/10、6/16 两次 ×1.05；"
+                              "棉花 170.5432→173.9454（全精度显示 173.95；分项舍入和 173.94），差 +3.4022 全部来自 9/18 ×1.05。"
+                              "与降雨、排水、泡田、有效降雨合并无关。",
         "sensitivity_unadjusted": SENS_UN,
         "forward_only_trial": FORWARD_TRIAL,
         "may108": RATE_ALT,

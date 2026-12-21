@@ -341,6 +341,41 @@ add("修正前各事件 q 公式一致", all(close(e["q"], q_formula(e["alpha"],
 add("修正后各事件 q 公式一致", all(close(e["q_new"], q_formula(e["alpha"], e["quota_new_m3mu"], e["T_new"]), 1e-9) for e in eva), "")
 
 mm = metrics(qa)
+# ---- 8 章版口径核对（M1/M3/m3/m4） ----
+soak_ev = next(e for e in eva if e["crop"] == "早稻" and e["kind"] == "泡田")
+soak_meta = D["early_rice"]["soak"]
+add("8章版口径：早稻泡田期 12 d、灌水率 T=10 d（4/13—4/22，q=0.324074）",
+    soak_meta["days"] == 12 and soak_meta["T_final_days"] == 10 and soak_ev["orig_T"] == 12
+    and soak_ev["T_new"] == 10 and close(soak_ev["q_new"], KQ * 0.4 * 70.0 / 10.0, 1e-12)
+    and soak_ev["new_date"] == "1972-04-13",
+    f"泡田期={soak_meta['days']} d，原T={soak_ev['orig_T']}，修正T={soak_ev['T_new']}，q={soak_ev['q_new']:.6f}")
+QS = IR["quota_summary"]
+qs_ok = True
+qs_detail = []
+for c, b_exp, a_exp, s_exp in [("早稻", 141.66162107612902, 143.7960413012903, 143.79),
+                               ("棉花", 170.54320416385858, 173.94540707765168, 173.94)]:
+    eb = [e for e in evb if e["crop"] == c]
+    ea = [e for e in eva if e["crop"] == c]
+    b = sum(e["quota_m3mu"] for e in eb)
+    a = sum(e["quota_new_m3mu"] for e in ea)
+    s_round = round(sum(round(e["quota_new_m3mu"], 2) for e in ea), 2)
+    # 差额必须全部来自定额倍率：Σ原定额×(倍率−1)
+    delta_by_mult = sum(e["orig_quota_m3mu"] * (e["quota_mult"] - 1.0) for e in ea)
+    ok = (close(b, b_exp, 1e-9) and close(a, a_exp, 1e-9) and close(QS[c]["before_total_m3mu"], b, 1e-12)
+          and close(QS[c]["after_total_m3mu"], a, 1e-12) and close(a - b, delta_by_mult, 1e-9)
+          and QS[c]["after_sum_of_rounded_events"] == s_exp)
+    qs_ok = qs_ok and ok
+    qs_detail.append(f"{c} {b:.4f}→{a:.4f}（分项舍入和 {s_round:.2f}）")
+add("8章版口径：修正前/后定额与来源一致（早稻 141.66→143.80，棉花 170.54→173.95）", qs_ok, "；".join(qs_detail))
+EFF = D["cotton"]["effective_rainfall_summary"]
+ce = [e for e in D["cotton"]["variants"]["theta50_alpha_mid"]["effective_rainfall_events"] if e["end"] >= "1972-04-21"]
+bx = EFF["by_xun"]
+eff_ok = (len(ce) == 29 and EFF["cotton_period_events"] == 29 and EFF["cotton_period_zero_pe_events"] == 9
+          and close(sum(e["Pe_mm"] for e in ce), 430.23, 1e-9) and close(sum(e["Pe_m3mu"] for e in ce), 286.96341, 1e-6)
+          and len(bx) == 23 and EFF["xun_rows"] == 23 and sum(r["n_events"] for r in bx) == 29
+          and close(sum(r["P0_mm"] for r in bx), 430.23, 1e-9) and close(sum(r["P0_m3mu"] for r in bx), 286.96341, 1e-6))
+add("8章版口径：有效降雨 29 次/23 行、P0 430.23 mm=286.96 m³/亩 闭合", eff_ok,
+    f"事件={len(ce)}（零值 {EFF['cotton_period_zero_pe_events']}），按旬行={len(bx)}，行内次数和={sum(r['n_events'] for r in bx)}，P0={sum(r['P0_mm'] for r in bx):.2f} mm")
 add("设计灌水率 q设=0.571 且第30位≥q设", close(DQ, 0.571, 1e-12) and mm["q30"] >= DQ and close(mm["q30"], IR["design_q_30th"], 1e-9),
     f"q设={DQ}, 第30位={mm['q30']:.6f}, ≥0.571 日数={sum(1 for v in qa.values() if v >= DQ - 1e-12)}")
 

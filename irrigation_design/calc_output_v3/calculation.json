@@ -22,7 +22,8 @@
    "M1：早稻来水—耗水—排水分解；M5：轻砂壤土对照；M6：η干 0.93~0.96 假设；m6：比降敏感性",
    "B2：干渠/取水/1:25000/土方/第6章 不编造，单列可交性判断",
    "老师答疑 L 更新（2026-12-20）：σ 为每公里损失系数，L 取计算长度——L农=0.5 km、L斗=1.4 km、L支=0.8×全长（三支 3.92、一支 3.44、二支 4.08、四支 4.56 km）；同时工作农渠 15 条（3×5）；已重算覆盖 v3",
-   "布置图与干渠定线补算（2026-12-21）：干渠分段 Q/σ/Q毛、渠首 9.191657 m³/s、η干=0.877268、含干渠 η系/η综；平原段 b=8.5 m/h=1.80 m/i=1/12115 断面与水面线、土方（全挖方 6.99 万 m³）；取水建筑物两套水位口径初算；山坡段只做方案说明"
+   "布置图与干渠定线补算（2026-12-21）：干渠分段 Q/σ/Q毛、渠首 9.191657 m³/s、η干=0.877268、含干渠 η系/η综；平原段 b=8.5 m/h=1.80 m/i=1/12115 断面与水面线、土方（全挖方 6.99 万 m³）；取水建筑物两套水位口径初算；山坡段只做方案说明",
+   "8章版口径核对（2026-12-21，覆盖 v3）：早稻泡田期 4/13—4/24（12 d，4/24 结束、4/25 复苗），灌水率修正后灌水延续时间 T=10 d（4/13—4/22，q=0.324074），与原设定 12 d 的差异在表 3-5/表 A-5 及正文注明；新增 quota_summary 区分修正前/修正后定额（早稻 141.66→143.80、棉花 170.54→173.95），差异仅来自修正倍率 ×1.05；新增有效降雨按旬汇总（23 行/29 次/P0 430.23 mm=286.96 m³/亩）；q设、渠道流量、断面、干渠成果不变"
   ],
   "L_update": "2026-12-20 老师答疑：Q田净_i=q设×A支；Q农净=Q田净_i/(15×η田)；L农=0.5、L斗=1.4、L支=0.8×全长；总加权 η综=ΣQ田净/ΣQ支毛。"
  },
@@ -675,8 +676,15 @@
    "start": "1972-04-13",
    "end": "1972-04-24",
    "days": 12,
+   "T_original_days": 12,
+   "T_final_days": 10,
+   "T_application_start": "1972-04-13",
+   "T_application_end": "1972-04-22",
    "quota_m3mu": 70.0,
-   "rain_mm_not_deducted": 30.5
+   "q_original_m3s_wanmu": 0.27006172839506176,
+   "q_final_m3s_wanmu": 0.32407407407407407,
+   "rain_mm_not_deducted": 30.5,
+   "T_source": "最终口径 T=10 d（q=0.324074）来自 v3 灌水率修正（M2）：泡田期仍为 4/13—4/24 共 12 d、4/24 泡田结束、4/25 复苗；灌水延续时间 T 由原设定 12 d 调为 10 d（4/13—4/22），仍在任务书建议 8~12 d 与 ±20% 内；目的：若保持 T=12 且早稻 4/25 后移至 4/28，则 4/25—4/27 出现 3 d 短停水；若 4/25 不动则最小 q=0.178463 低于 0.35×q设。任务书/老师答疑未规定泡田 T 必须取 12，原设定 12 d 已按 M2 调整为 10 d 并在表 3-5 与表 A-5 记录。"
   },
   "variants": {
    "h0_10": {
@@ -9497,6 +9505,519 @@
     "dates": "1972-08-27~1972-11-06"
    }
   ],
+  "effective_rainfall_summary": {
+   "all_period_events": 33,
+   "all_period_Pe_mm": 484.68,
+   "all_period_Pe_m3mu": 323.28156,
+   "cotton_period_events": 29,
+   "cotton_period_zero_pe_events": 9,
+   "cotton_period_nonzero_pe_events": 20,
+   "cotton_period_Pe_mm": 430.23,
+   "cotton_period_Pe_m3mu": 286.96341,
+   "xun_rows": 23,
+   "calendar_xun": 20,
+   "stage_splits": 3,
+   "by_xun": [
+    {
+     "stage": "幼苗期",
+     "month": 4,
+     "xun": "下旬",
+     "start": "1972-04-21",
+     "end": "1972-04-30",
+     "n_events": 2,
+     "n_events_nonzero": 1,
+     "P0_mm": 8.64,
+     "P0_m3mu": 5.7629,
+     "events": [
+      {
+       "start": "1972-04-20",
+       "end": "1972-04-23",
+       "rain_mm": 9.6,
+       "coef": 0.9,
+       "Pe_mm": 8.64
+      },
+      {
+       "start": "1972-04-28",
+       "end": "1972-04-28",
+       "rain_mm": 1.5,
+       "coef": 0.0,
+       "Pe_mm": 0.0
+      }
+     ]
+    },
+    {
+     "stage": "幼苗期",
+     "month": 5,
+     "xun": "上旬",
+     "start": "1972-05-01",
+     "end": "1972-05-10",
+     "n_events": 1,
+     "n_events_nonzero": 1,
+     "P0_mm": 99.75,
+     "P0_m3mu": 66.5333,
+     "events": [
+      {
+       "start": "1972-05-03",
+       "end": "1972-05-07",
+       "rain_mm": 133.0,
+       "coef": 0.75,
+       "Pe_mm": 99.75
+      }
+     ]
+    },
+    {
+     "stage": "幼苗期",
+     "month": 5,
+     "xun": "中旬",
+     "start": "1972-05-11",
+     "end": "1972-05-20",
+     "n_events": 2,
+     "n_events_nonzero": 2,
+     "P0_mm": 35.46,
+     "P0_m3mu": 23.6518,
+     "events": [
+      {
+       "start": "1972-05-11",
+       "end": "1972-05-12",
+       "rain_mm": 8.9,
+       "coef": 0.9,
+       "Pe_mm": 8.01
+      },
+      {
+       "start": "1972-05-16",
+       "end": "1972-05-17",
+       "rain_mm": 30.5,
+       "coef": 0.9,
+       "Pe_mm": 27.45
+      }
+     ]
+    },
+    {
+     "stage": "幼苗期",
+     "month": 5,
+     "xun": "下旬",
+     "start": "1972-05-21",
+     "end": "1972-05-31",
+     "n_events": 2,
+     "n_events_nonzero": 1,
+     "P0_mm": 19.17,
+     "P0_m3mu": 12.7864,
+     "events": [
+      {
+       "start": "1972-05-22",
+       "end": "1972-05-23",
+       "rain_mm": 21.3,
+       "coef": 0.9,
+       "Pe_mm": 19.17
+      },
+      {
+       "start": "1972-05-27",
+       "end": "1972-05-28",
+       "rain_mm": 4.8,
+       "coef": 0.0,
+       "Pe_mm": 0.0
+      }
+     ]
+    },
+    {
+     "stage": "幼苗期",
+     "month": 6,
+     "xun": "上旬",
+     "start": "1972-06-01",
+     "end": "1972-06-10",
+     "n_events": 1,
+     "n_events_nonzero": 1,
+     "P0_mm": 17.37,
+     "P0_m3mu": 11.5858,
+     "events": [
+      {
+       "start": "1972-06-02",
+       "end": "1972-06-03",
+       "rain_mm": 19.3,
+       "coef": 0.9,
+       "Pe_mm": 17.37
+      }
+     ]
+    },
+    {
+     "stage": "幼苗期",
+     "month": 6,
+     "xun": "中旬",
+     "start": "1972-06-11",
+     "end": "1972-06-16",
+     "n_events": 1,
+     "n_events_nonzero": 0,
+     "P0_mm": 0.0,
+     "P0_m3mu": 0.0,
+     "events": [
+      {
+       "start": "1972-06-14",
+       "end": "1972-06-14",
+       "rain_mm": 1.9,
+       "coef": 0.0,
+       "Pe_mm": 0.0
+      }
+     ]
+    },
+    {
+     "stage": "现蕾期",
+     "month": 6,
+     "xun": "中旬",
+     "start": "1972-06-17",
+     "end": "1972-06-20",
+     "n_events": 0,
+     "n_events_nonzero": 0,
+     "P0_mm": 0.0,
+     "P0_m3mu": 0.0,
+     "events": []
+    },
+    {
+     "stage": "现蕾期",
+     "month": 6,
+     "xun": "下旬",
+     "start": "1972-06-21",
+     "end": "1972-06-30",
+     "n_events": 3,
+     "n_events_nonzero": 2,
+     "P0_mm": 76.14,
+     "P0_m3mu": 50.7854,
+     "events": [
+      {
+       "start": "1972-06-22",
+       "end": "1972-06-22",
+       "rain_mm": 49.2,
+       "coef": 0.9,
+       "Pe_mm": 44.28
+      },
+      {
+       "start": "1972-06-24",
+       "end": "1972-06-24",
+       "rain_mm": 35.4,
+       "coef": 0.9,
+       "Pe_mm": 31.86
+      },
+      {
+       "start": "1972-06-26",
+       "end": "1972-06-26",
+       "rain_mm": 1.5,
+       "coef": 0.0,
+       "Pe_mm": 0.0
+      }
+     ]
+    },
+    {
+     "stage": "现蕾期",
+     "month": 7,
+     "xun": "上旬",
+     "start": "1972-07-01",
+     "end": "1972-07-10",
+     "n_events": 0,
+     "n_events_nonzero": 0,
+     "P0_mm": 0.0,
+     "P0_m3mu": 0.0,
+     "events": []
+    },
+    {
+     "stage": "现蕾期",
+     "month": 7,
+     "xun": "中旬",
+     "start": "1972-07-11",
+     "end": "1972-07-20",
+     "n_events": 1,
+     "n_events_nonzero": 1,
+     "P0_mm": 12.69,
+     "P0_m3mu": 8.4642,
+     "events": [
+      {
+       "start": "1972-07-15",
+       "end": "1972-07-16",
+       "rain_mm": 14.1,
+       "coef": 0.9,
+       "Pe_mm": 12.69
+      }
+     ]
+    },
+    {
+     "stage": "现蕾期",
+     "month": 7,
+     "xun": "下旬",
+     "start": "1972-07-21",
+     "end": "1972-07-28",
+     "n_events": 1,
+     "n_events_nonzero": 1,
+     "P0_mm": 12.96,
+     "P0_m3mu": 8.6443,
+     "events": [
+      {
+       "start": "1972-07-22",
+       "end": "1972-07-24",
+       "rain_mm": 14.4,
+       "coef": 0.9,
+       "Pe_mm": 12.96
+      }
+     ]
+    },
+    {
+     "stage": "开花结铃期",
+     "month": 7,
+     "xun": "下旬",
+     "start": "1972-07-29",
+     "end": "1972-07-31",
+     "n_events": 1,
+     "n_events_nonzero": 1,
+     "P0_mm": 10.17,
+     "P0_m3mu": 6.7834,
+     "events": [
+      {
+       "start": "1972-07-30",
+       "end": "1972-07-31",
+       "rain_mm": 11.3,
+       "coef": 0.9,
+       "Pe_mm": 10.17
+      }
+     ]
+    },
+    {
+     "stage": "开花结铃期",
+     "month": 8,
+     "xun": "上旬",
+     "start": "1972-08-01",
+     "end": "1972-08-10",
+     "n_events": 1,
+     "n_events_nonzero": 1,
+     "P0_mm": 9.72,
+     "P0_m3mu": 6.4832,
+     "events": [
+      {
+       "start": "1972-08-05",
+       "end": "1972-08-05",
+       "rain_mm": 10.8,
+       "coef": 0.9,
+       "Pe_mm": 9.72
+      }
+     ]
+    },
+    {
+     "stage": "开花结铃期",
+     "month": 8,
+     "xun": "中旬",
+     "start": "1972-08-11",
+     "end": "1972-08-20",
+     "n_events": 1,
+     "n_events_nonzero": 1,
+     "P0_mm": 12.78,
+     "P0_m3mu": 8.5243,
+     "events": [
+      {
+       "start": "1972-08-19",
+       "end": "1972-08-20",
+       "rain_mm": 14.2,
+       "coef": 0.9,
+       "Pe_mm": 12.78
+      }
+     ]
+    },
+    {
+     "stage": "开花结铃期",
+     "month": 8,
+     "xun": "下旬",
+     "start": "1972-08-21",
+     "end": "1972-08-26",
+     "n_events": 0,
+     "n_events_nonzero": 0,
+     "P0_mm": 0.0,
+     "P0_m3mu": 0.0,
+     "events": []
+    },
+    {
+     "stage": "吐絮期",
+     "month": 8,
+     "xun": "下旬",
+     "start": "1972-08-27",
+     "end": "1972-08-31",
+     "n_events": 0,
+     "n_events_nonzero": 0,
+     "P0_mm": 0.0,
+     "P0_m3mu": 0.0,
+     "events": []
+    },
+    {
+     "stage": "吐絮期",
+     "month": 9,
+     "xun": "上旬",
+     "start": "1972-09-01",
+     "end": "1972-09-10",
+     "n_events": 1,
+     "n_events_nonzero": 1,
+     "P0_mm": 6.57,
+     "P0_m3mu": 4.3822,
+     "events": [
+      {
+       "start": "1972-09-03",
+       "end": "1972-09-03",
+       "rain_mm": 7.3,
+       "coef": 0.9,
+       "Pe_mm": 6.57
+      }
+     ]
+    },
+    {
+     "stage": "吐絮期",
+     "month": 9,
+     "xun": "中旬",
+     "start": "1972-09-11",
+     "end": "1972-09-20",
+     "n_events": 3,
+     "n_events_nonzero": 0,
+     "P0_mm": 0.0,
+     "P0_m3mu": 0.0,
+     "events": [
+      {
+       "start": "1972-09-11",
+       "end": "1972-09-11",
+       "rain_mm": 2.1,
+       "coef": 0.0,
+       "Pe_mm": 0.0
+      },
+      {
+       "start": "1972-09-13",
+       "end": "1972-09-13",
+       "rain_mm": 2.3,
+       "coef": 0.0,
+       "Pe_mm": 0.0
+      },
+      {
+       "start": "1972-09-16",
+       "end": "1972-09-16",
+       "rain_mm": 3.5,
+       "coef": 0.0,
+       "Pe_mm": 0.0
+      }
+     ]
+    },
+    {
+     "stage": "吐絮期",
+     "month": 9,
+     "xun": "下旬",
+     "start": "1972-09-21",
+     "end": "1972-09-30",
+     "n_events": 1,
+     "n_events_nonzero": 1,
+     "P0_mm": 19.89,
+     "P0_m3mu": 13.2666,
+     "events": [
+      {
+       "start": "1972-09-21",
+       "end": "1972-09-22",
+       "rain_mm": 22.1,
+       "coef": 0.9,
+       "Pe_mm": 19.89
+      }
+     ]
+    },
+    {
+     "stage": "吐絮期",
+     "month": 10,
+     "xun": "上旬",
+     "start": "1972-10-01",
+     "end": "1972-10-10",
+     "n_events": 3,
+     "n_events_nonzero": 2,
+     "P0_mm": 43.47,
+     "P0_m3mu": 28.9945,
+     "events": [
+      {
+       "start": "1972-10-01",
+       "end": "1972-10-02",
+       "rain_mm": 23.1,
+       "coef": 0.9,
+       "Pe_mm": 20.79
+      },
+      {
+       "start": "1972-10-06",
+       "end": "1972-10-06",
+       "rain_mm": 2.8,
+       "coef": 0.0,
+       "Pe_mm": 0.0
+      },
+      {
+       "start": "1972-10-08",
+       "end": "1972-10-10",
+       "rain_mm": 25.2,
+       "coef": 0.9,
+       "Pe_mm": 22.68
+      }
+     ]
+    },
+    {
+     "stage": "吐絮期",
+     "month": 10,
+     "xun": "中旬",
+     "start": "1972-10-11",
+     "end": "1972-10-20",
+     "n_events": 3,
+     "n_events_nonzero": 2,
+     "P0_mm": 39.87,
+     "P0_m3mu": 26.5933,
+     "events": [
+      {
+       "start": "1972-10-14",
+       "end": "1972-10-14",
+       "rain_mm": 1.9,
+       "coef": 0.0,
+       "Pe_mm": 0.0
+      },
+      {
+       "start": "1972-10-16",
+       "end": "1972-10-16",
+       "rain_mm": 32.8,
+       "coef": 0.9,
+       "Pe_mm": 29.52
+      },
+      {
+       "start": "1972-10-20",
+       "end": "1972-10-20",
+       "rain_mm": 11.5,
+       "coef": 0.9,
+       "Pe_mm": 10.35
+      }
+     ]
+    },
+    {
+     "stage": "吐絮期",
+     "month": 10,
+     "xun": "下旬",
+     "start": "1972-10-21",
+     "end": "1972-10-31",
+     "n_events": 1,
+     "n_events_nonzero": 1,
+     "P0_mm": 5.58,
+     "P0_m3mu": 3.7219,
+     "events": [
+      {
+       "start": "1972-10-25",
+       "end": "1972-10-25",
+       "rain_mm": 6.2,
+       "coef": 0.9,
+       "Pe_mm": 5.58
+      }
+     ]
+    },
+    {
+     "stage": "吐絮期",
+     "month": 11,
+     "xun": "上旬",
+     "start": "1972-11-01",
+     "end": "1972-11-06",
+     "n_events": 0,
+     "n_events_nonzero": 0,
+     "P0_mm": 0.0,
+     "P0_m3mu": 0.0,
+     "events": []
+    }
+   ],
+   "note": "29 次=连续有雨日合并、记最后一天后的有效降雨事件数（含 <5 mm 记 0 的 9 次，非零 20 次）；表 3-1 按“生育阶段×旬”拆为 23 行（20 个日历旬在 6 月中旬、7 月下旬、8 月下旬按阶段边界拆 3 处）；事件按记入的最后一天归入所在行，故 23 行≠29 次，行内次数列求和=29。"
+  },
   "variants": {
    "theta50_alpha_mid": {
     "theta": 0.5,
@@ -32284,6 +32805,310 @@
    "棉花生育期": "5~10 d",
    "说明": "同时满足教材 p.89 相对原定 ±20%；表2-38 更宽区间（水稻泡田 5~15、棉花泡田 10~20）自动满足。"
   },
+  "quota_summary": {
+   "早稻": {
+    "before_total_m3mu": 141.66162107612902,
+    "after_total_m3mu": 143.7960413012903,
+    "before_growth_m3mu": 71.66162107612901,
+    "after_growth_m3mu": 73.7960413012903,
+    "delta_total_m3mu": 2.1344202251612785,
+    "delta_growth_m3mu": 2.1344202251612927,
+    "before_total_display": 141.66,
+    "after_total_display": 143.8,
+    "after_growth_display": 73.8,
+    "after_sum_of_rounded_events": 143.79,
+    "before_sum_of_rounded_events": 141.66,
+    "quota_adjustments": [
+     {
+      "kind": "生育期",
+      "orig_date": "1972-06-10",
+      "new_date": "1972-06-07",
+      "quota_mult": 1.05,
+      "orig_quota_m3mu": 21.43718205161287,
+      "quota_new_m3mu": 22.509041154193515,
+      "delta_m3mu": 1.071859102580646
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-06-16",
+      "new_date": "1972-06-15",
+      "quota_mult": 1.05,
+      "orig_quota_m3mu": 21.25122245161291,
+      "quota_new_m3mu": 22.313783574193558,
+      "delta_m3mu": 1.0625611225806466
+     }
+    ],
+    "delta_source": "仅来自灌水率修正的定额倍率（|倍率−1|≤10%）；降雨、排水、泡田定额与有效降雨合并均未改变"
+   },
+   "中稻": {
+    "before_total_m3mu": 345.0,
+    "after_total_m3mu": 350.5,
+    "before_growth_m3mu": 270.0,
+    "after_growth_m3mu": 268.0,
+    "delta_total_m3mu": 5.5,
+    "delta_growth_m3mu": -2.0,
+    "before_total_display": 345.0,
+    "after_total_display": 350.5,
+    "after_growth_display": 268.0,
+    "after_sum_of_rounded_events": 350.5,
+    "before_sum_of_rounded_events": 345.0,
+    "quota_adjustments": [
+     {
+      "kind": "泡田",
+      "orig_date": "1972-05-07",
+      "new_date": "1972-05-07",
+      "quota_mult": 1.1,
+      "orig_quota_m3mu": 75.0,
+      "quota_new_m3mu": 82.5,
+      "delta_m3mu": 7.5
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-06-04",
+      "new_date": "1972-06-02",
+      "quota_mult": 0.95,
+      "orig_quota_m3mu": 25.0,
+      "quota_new_m3mu": 23.75,
+      "delta_m3mu": -1.25
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-07-02",
+      "new_date": "1972-07-04",
+      "quota_mult": 0.95,
+      "orig_quota_m3mu": 30.0,
+      "quota_new_m3mu": 28.5,
+      "delta_m3mu": -1.5
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-07-29",
+      "new_date": "1972-07-29",
+      "quota_mult": 0.95,
+      "orig_quota_m3mu": 25.0,
+      "quota_new_m3mu": 23.75,
+      "delta_m3mu": -1.25
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-08-10",
+      "new_date": "1972-08-07",
+      "quota_mult": 1.1,
+      "orig_quota_m3mu": 20.0,
+      "quota_new_m3mu": 22.0,
+      "delta_m3mu": 2.0
+     }
+    ],
+    "delta_source": "仅来自灌水率修正的定额倍率（|倍率−1|≤10%）；降雨、排水、泡田定额与有效降雨合并均未改变"
+   },
+   "双季晚稻": {
+    "before_total_m3mu": 355.0,
+    "after_total_m3mu": 349.75,
+    "before_growth_m3mu": 285.0,
+    "after_growth_m3mu": 283.25,
+    "delta_total_m3mu": -5.25,
+    "delta_growth_m3mu": -1.75,
+    "before_total_display": 355.0,
+    "after_total_display": 349.75,
+    "after_growth_display": 283.25,
+    "after_sum_of_rounded_events": 349.75,
+    "before_sum_of_rounded_events": 355.0,
+    "quota_adjustments": [
+     {
+      "kind": "泡田",
+      "orig_date": "1972-07-19",
+      "new_date": "1972-07-18",
+      "quota_mult": 0.95,
+      "orig_quota_m3mu": 70.0,
+      "quota_new_m3mu": 66.5,
+      "delta_m3mu": -3.5
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-07-27",
+      "new_date": "1972-07-27",
+      "quota_mult": 0.9,
+      "orig_quota_m3mu": 15.0,
+      "quota_new_m3mu": 13.5,
+      "delta_m3mu": -1.5
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-08-01",
+      "new_date": "1972-08-03",
+      "quota_mult": 1.05,
+      "orig_quota_m3mu": 25.0,
+      "quota_new_m3mu": 26.25,
+      "delta_m3mu": 1.25
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-09-06",
+      "new_date": "1972-09-06",
+      "quota_mult": 0.95,
+      "orig_quota_m3mu": 30.0,
+      "quota_new_m3mu": 28.5,
+      "delta_m3mu": -1.5
+     }
+    ],
+    "delta_source": "仅来自灌水率修正的定额倍率（|倍率−1|≤10%）；降雨、排水、泡田定额与有效降雨合并均未改变"
+   },
+   "棉花": {
+    "before_total_m3mu": 170.54320416385858,
+    "after_total_m3mu": 173.94540707765168,
+    "before_growth_m3mu": 170.54320416385858,
+    "after_growth_m3mu": 173.94540707765168,
+    "delta_total_m3mu": 3.4022029137931042,
+    "delta_growth_m3mu": 3.4022029137931042,
+    "before_total_display": 170.54,
+    "after_total_display": 173.95,
+    "after_growth_display": 173.95,
+    "after_sum_of_rounded_events": 173.94,
+    "before_sum_of_rounded_events": 170.53,
+    "quota_adjustments": [
+     {
+      "kind": "生育期",
+      "orig_date": "1972-09-18",
+      "new_date": "1972-09-17",
+      "quota_mult": 1.05,
+      "orig_quota_m3mu": 68.04405827586231,
+      "quota_new_m3mu": 71.44626118965543,
+      "delta_m3mu": 3.4022029137931185
+     }
+    ],
+    "delta_source": "仅来自灌水率修正的定额倍率（|倍率−1|≤10%）；降雨、排水、泡田定额与有效降雨合并均未改变"
+   }
+  },
+  "quota_summary_may108": {
+   "早稻": {
+    "before_total_m3mu": 162.48722695483866,
+    "after_total_m3mu": 164.5546294584946,
+    "before_growth_m3mu": 92.48722695483868,
+    "after_growth_m3mu": 94.55462945849459,
+    "delta_total_m3mu": 2.067402503655927,
+    "delta_growth_m3mu": 2.067402503655913,
+    "before_total_display": 162.49,
+    "after_total_display": 164.55,
+    "after_growth_display": 94.55,
+    "after_sum_of_rounded_events": 164.55,
+    "before_sum_of_rounded_events": 162.48,
+    "quota_adjustments": [
+     {
+      "kind": "生育期",
+      "orig_date": "1972-06-18",
+      "new_date": "1972-06-15",
+      "quota_mult": 1.1,
+      "orig_quota_m3mu": 20.674025036559144,
+      "quota_new_m3mu": 22.74142754021506,
+      "delta_m3mu": 2.0674025036559165
+     }
+    ],
+    "delta_source": "仅来自灌水率修正的定额倍率（|倍率−1|≤10%）；降雨、排水、泡田定额与有效降雨合并均未改变"
+   },
+   "中稻": {
+    "before_total_m3mu": 345.0,
+    "after_total_m3mu": 352.0,
+    "before_growth_m3mu": 270.0,
+    "after_growth_m3mu": 269.5,
+    "delta_total_m3mu": 7.0,
+    "delta_growth_m3mu": -0.5,
+    "before_total_display": 345.0,
+    "after_total_display": 352.0,
+    "after_growth_display": 269.5,
+    "after_sum_of_rounded_events": 352.0,
+    "before_sum_of_rounded_events": 345.0,
+    "quota_adjustments": [
+     {
+      "kind": "泡田",
+      "orig_date": "1972-05-07",
+      "new_date": "1972-05-07",
+      "quota_mult": 1.1,
+      "orig_quota_m3mu": 75.0,
+      "quota_new_m3mu": 82.5,
+      "delta_m3mu": 7.5
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-07-29",
+      "new_date": "1972-07-29",
+      "quota_mult": 0.9,
+      "orig_quota_m3mu": 25.0,
+      "quota_new_m3mu": 22.5,
+      "delta_m3mu": -2.5
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-08-10",
+      "new_date": "1972-08-07",
+      "quota_mult": 1.1,
+      "orig_quota_m3mu": 20.0,
+      "quota_new_m3mu": 22.0,
+      "delta_m3mu": 2.0
+     }
+    ],
+    "delta_source": "仅来自灌水率修正的定额倍率（|倍率−1|≤10%）；降雨、排水、泡田定额与有效降雨合并均未改变"
+   },
+   "双季晚稻": {
+    "before_total_m3mu": 355.0,
+    "after_total_m3mu": 355.0,
+    "before_growth_m3mu": 285.0,
+    "after_growth_m3mu": 285.0,
+    "delta_total_m3mu": 0.0,
+    "delta_growth_m3mu": 0.0,
+    "before_total_display": 355.0,
+    "after_total_display": 355.0,
+    "after_growth_display": 285.0,
+    "after_sum_of_rounded_events": 355.0,
+    "before_sum_of_rounded_events": 355.0,
+    "quota_adjustments": [
+     {
+      "kind": "生育期",
+      "orig_date": "1972-07-27",
+      "new_date": "1972-07-27",
+      "quota_mult": 0.9,
+      "orig_quota_m3mu": 15.0,
+      "quota_new_m3mu": 13.5,
+      "delta_m3mu": -1.5
+     },
+     {
+      "kind": "生育期",
+      "orig_date": "1972-08-23",
+      "new_date": "1972-08-24",
+      "quota_mult": 1.05,
+      "orig_quota_m3mu": 30.0,
+      "quota_new_m3mu": 31.5,
+      "delta_m3mu": 1.5
+     }
+    ],
+    "delta_source": "仅来自灌水率修正的定额倍率（|倍率−1|≤10%）；降雨、排水、泡田定额与有效降雨合并均未改变"
+   },
+   "棉花": {
+    "before_total_m3mu": 170.54320416385858,
+    "after_total_m3mu": 173.94540707765168,
+    "before_growth_m3mu": 170.54320416385858,
+    "after_growth_m3mu": 173.94540707765168,
+    "delta_total_m3mu": 3.4022029137931042,
+    "delta_growth_m3mu": 3.4022029137931042,
+    "before_total_display": 170.54,
+    "after_total_display": 173.95,
+    "after_growth_display": 173.95,
+    "after_sum_of_rounded_events": 173.94,
+    "before_sum_of_rounded_events": 170.53,
+    "quota_adjustments": [
+     {
+      "kind": "生育期",
+      "orig_date": "1972-09-18",
+      "new_date": "1972-09-17",
+      "quota_mult": 1.05,
+      "orig_quota_m3mu": 68.04405827586231,
+      "quota_new_m3mu": 71.44626118965543,
+      "delta_m3mu": 3.4022029137931185
+     }
+    ],
+    "delta_source": "仅来自灌水率修正的定额倍率（|倍率−1|≤10%）；降雨、排水、泡田定额与有效降雨合并均未改变"
+   }
+  },
+  "quota_summary_note": "修正前=逐日水量平衡设计制度定额；修正后=灌水率修正表（±10% 定额倍率）定额。早稻 141.6616→143.7960（全精度显示 143.80；分项舍入和 143.79），差 +2.1344 全部来自 6/10、6/16 两次 ×1.05；棉花 170.5432→173.9454（全精度显示 173.95；分项舍入和 173.94），差 +3.4022 全部来自 9/18 ×1.05。与降雨、排水、泡田、有效降雨合并无关。",
   "sensitivity_unadjusted": [
    {
     "case": "基准（h0=10，θ̄=50%，α 中值）",
