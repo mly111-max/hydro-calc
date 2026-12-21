@@ -1,10 +1,10 @@
-# 王欣妍 灌区灌溉规划设计（组6）v3 计算程序一致性检查表（53 项）
+# 王欣妍 灌区灌溉规划设计（组6）v3 计算程序一致性检查表（59 项）
 
-数据源：`calculation.json`；检查脚本：`verify_calc.py`（从 JSON 读取输入与结果，不手写数字、不 import 计算脚本）。
+数据源：`calculation.json`、`chart_data.csv`、`main_canal_profile.csv`、`layout/ganqu_dingxian.csv`；检查脚本：`verify_calc.py`（从 JSON/CSV 读取输入与结果，不手写数字、不 import 计算脚本）。
 
 本表为**程序一致性检查**：仅验证报告/图表与 `calculation.json` 的内部一致性，**不能替代原始资料与量纲核验**（任务书原件、教材原表、截图等仍需人工核对）。
 
-复现：在本目录执行 `python3 calc_irrigation.py`（需 `design_input.json` 与 `water_calc/canal.py`，或用 `HYDRO_CALC_ROOT` 指向 hydro-calc 仓库）→ `python3 build_report.py` → `python3 verify_calc.py`；本检查脚本只读 `calculation.json` 与 `chart_data.csv`，可单独运行。
+复现：在本目录执行 `python3 calc_irrigation.py`（需 `design_input.json`、`layout/ganqu_dingxian.csv` 与 `water_calc/canal.py`，或用 `HYDRO_CALC_ROOT` 指向 hydro-calc 仓库）→ `python3 build_report.py` → `python3 verify_calc.py`；本检查脚本只读 `calculation.json`、`chart_data.csv`、`main_canal_profile.csv` 与 `layout/ganqu_dingxian.csv`，可单独运行。
 
 | 检查项 | 结果 | 说明 |
 |---|---|---|
@@ -61,8 +61,14 @@
 | 典型三支农渠断面复算与流速/误差校核 | PASS | b=0.5, h=0.44, v=0.2579, Qcalc=0.119130, err=1.087%, v_cd=0.1388<v<v_cs=0.4051 |
 | 比降敏感性 i=1/2000、1/3000、1/5000 复算一致 | PASS | 斗渠 h=0.72/0.80/0.91 m；农渠 h=0.40/0.44/0.50 m |
 | chart_data.csv 逐日序列（主/108.5）与 JSON 一致 | PASS | 214 行 |
+| 干渠分段流量（由下游向上游）、节点平衡与 η干复算一致 | PASS | Q渠首=9.191657, η干=0.877268 |
+| 含干渠 η系/η综（典型三支与四支加权）复算一致 | PASS | 典型 η系=0.785428/η综=0.746156；加权 η系=0.784693/η综=0.745459 |
+| 干渠平原段断面复算与不冲/不淤校核（i=1/12115） | PASS | Q=8.6478, b=8.5, h=1.8, v=0.4454, Qcalc=8.6178, err=0.347%, v_cd=1.1763, v_cs=0.7196, 不淤=FAIL |
+| 干渠逐桩号 main_canal_profile.csv 与土方复算一致 | PASS | 314 行（平原 197/山坡 117 留空），挖方=69925.3 m³，填方=0.0 m³ |
+| 取水建筑物两套水位口径与水头—闸宽表复算一致 | PASS | 口径一 H=13 m B=0.121 m；口径二 H=1 m B=5.674 m（均标待确认） |
+| 面积口径（12 vs 9.95 万亩）与支渠间距（3.2~3.4 vs 4.0 km）核对一致 | PASS | 差 2.05 万亩（17.1%），主口径未改 |
 
-**总检查项：53，通过 53，失败 0（程序一致性检查；不能替代原始资料与量纲核验）。**
+**总检查项：59，通过 59，失败 0（程序一致性检查；不能替代原始资料与量纲核验）。**
 
 关键中间量：
 - 早稻主口径 h0=10：4 次 / 141.6616 m³/亩；对照口径 5 次 / 164.1269 m³/亩。

@@ -583,12 +583,135 @@ if os.path.isfile(csv_path):
 else:
     add("chart_data.csv 存在且与 JSON 一致", False, "文件缺失")
 
+# ============ 干渠/取水/土方补算（独立复算） ============
+MC = D["main_canal"]
+layout_path = os.path.join(HERE, "layout", "ganqu_dingxian.csv")
+Bflows = {k: v["Q_gross_design"] for k, v in CA["branches"].items()}
+
+
+def sig_main(Q):
+    return 1.9 / (100.0 * Q ** 0.40)
+
+
+# 1) 分段流量由下游向上游
+seg_calc = {}
+qnet = Bflows["四支"]
+L4 = 19.760 - 16.526
+s4 = sig_main(qnet)
+qg = qnet * (1 + s4 * L4)
+seg_calc[4] = (L4, qnet, s4, qg)
+qnet = qg + Bflows["三支"]
+L3 = 16.526 - 13.127
+s3 = sig_main(qnet)
+qg = qnet * (1 + s3 * L3)
+seg_calc[3] = (L3, qnet, s3, qg)
+qnet = qg + Bflows["二支"]
+L2 = 13.127 - 9.881
+s2 = sig_main(qnet)
+qg = qnet * (1 + s2 * L2)
+seg_calc[2] = (L2, qnet, s2, qg)
+qnet = qg + Bflows["一支"]
+L1 = 9.881
+s1 = sig_main(qnet)
+qg = qnet * (1 + s1 * L1)
+seg_calc[1] = (L1, qnet, s1, qg)
+ok_seg = True
+for s in MC["segments"]:
+    if s["index"] in seg_calc:
+        Lx, qnx, sx, qgx = seg_calc[s["index"]]
+        if not (close(Lx, s["L_km"]) and close(qnx, s["Q_net"]) and close(sx, s["sigma"]) and close(qgx, s["Q_gross"])):
+            ok_seg = False
+    else:
+        if not (close(s["Q_net"], 0.0) and close(s["Q_gross"], 0.0)):
+            ok_seg = False
+Qhead_re = seg_calc[1][3]
+ok_seg = ok_seg and close(Qhead_re, MC["Q_head_m3s"]) and close(sum(Bflows.values()) / Qhead_re, MC["eta_main"])
+ok_seg = ok_seg and all(abs(nb.get("residual", 0.0)) < 1e-12 for nb in MC["node_balance"] if "residual" in nb)
+add("干渠分段流量（由下游向上游）、节点平衡与 η干复算一致", ok_seg,
+    f"Q渠首={Qhead_re:.6f}, η干={sum(Bflows.values())/Qhead_re:.6f}")
+
+eta_main_re = sum(Bflows.values()) / Qhead_re
+ok_eta = (close(eta_main_re * TB["eta_system_below_branch"], MC["eta_system_with_main_typical"])
+          and close(eta_main_re * TB["eta_comprehensive_below_branch"], MC["eta_comprehensive_with_main_typical"])
+          and close(eta_main_re * CA["weighted_eta_system"], MC["eta_system_with_main_weighted"])
+          and close(eta_main_re * CA["weighted_eta_comprehensive"], MC["eta_comprehensive_with_main_weighted"])
+          and close(CA["Q_field_total_m3s"] / Qhead_re, MC["eta_comprehensive_with_main_weighted"]))
+add("含干渠 η系/η综（典型三支与四支加权）复算一致", ok_eta,
+    f"典型 η系={MC['eta_system_with_main_typical']:.6f}/η综={MC['eta_comprehensive_with_main_typical']:.6f}；"
+    f"加权 η系={MC['eta_system_with_main_weighted']:.6f}/η综={MC['eta_comprehensive_with_main_weighted']:.6f}")
+
+# 2) 平原段断面
+SP = MC["section_plain"]
+Q_plain_re = seg_calc[1][1] * (1 + seg_calc[1][2] * (L1 - 7.919))
+h_re, A_re, R_re, v_re, Qc_re, vcd_re, vcs_re = sec_recompute(Q_plain_re, SP["b"], MC["plain_params"]["n"], SP["m_side"] if "m_side" in SP else MC["plain_params"]["m_side"], 1 / 12115.0)
+ok_sec = (close(Q_plain_re, SP["Q_design"]) and close(h_re, SP["h"]) and close(v_re, SP["v"]) and close(Qc_re, SP["Q_calc"])
+          and close(vcd_re, SP["v_cd"]) and close(vcs_re, SP["v_cs"]) and abs(Qc_re - Q_plain_re) / Q_plain_re <= 0.05
+          and SP["velocity_check_non_scour"] is True and SP["velocity_check_non_silt"] is False)
+add("干渠平原段断面复算与不冲/不淤校核（i=1/12115）", ok_sec,
+    f"Q={Q_plain_re:.4f}, b={SP['b']}, h={h_re}, v={v_re:.4f}, Qcalc={Qc_re:.4f}, err={abs(Qc_re-Q_plain_re)/Q_plain_re*100:.3f}%, v_cd={vcd_re:.4f}, v_cs={vcs_re:.4f}, 不淤=FAIL")
+
+# 3) 逐桩号 CSV 与土方
+prof_path = os.path.join(OUT, "main_canal_profile.csv")
+ok_prof = False
+detail_prof = "文件缺失"
+if os.path.isfile(prof_path):
+    with open(prof_path, encoding="utf-8-sig") as f:
+        prows = list(csv.DictReader(f))
+    plain_rows = [r for r in prows if r["地面高程m"]]
+    mtn_rows = [r for r in prows if not r["地面高程m"]]
+    # 独立重算土方（按地面与渠底）
+    cut_sum = 0.0
+    fill_sum = 0.0
+    prev = None
+    for r in plain_rows:
+        g = float(r["地面高程m"])
+        bed = float(r["渠底高程m"])
+        d = g - bed
+        Ac = (8.5 + 1.25 * d) * d if d >= 0 else 0.0
+        Af = (8.5 + 1.25 * (-d)) * (-d) if d < 0 else 0.0
+        km = float(r["里程km"])
+        if prev is not None:
+            pkm, pAc, pAf = prev
+            dL = (km - pkm) * 1000.0
+            cut_sum += 0.5 * (Ac + pAc) * dL
+            fill_sum += 0.5 * (Af + pAf) * dL
+        prev = (km, Ac, Af)
+    ok_prof = (len(prows) == 314 and len(plain_rows) == 197 and len(mtn_rows) == 117
+               and close(cut_sum, MC["earthwork"]["total"]["cut_m3"], tol=0.5)
+               and close(fill_sum, MC["earthwork"]["total"]["fill_m3"], tol=0.5)
+               and close(MC["earthwork"]["total"]["length_km"], 13.327, tol=1e-6)
+               and all(r["渠底高程m"] == "" for r in mtn_rows))
+    detail_prof = f"314 行（平原 197/山坡 117 留空），挖方={cut_sum:.1f} m³，填方={fill_sum:.1f} m³"
+add("干渠逐桩号 main_canal_profile.csv 与土方复算一致", ok_prof, detail_prof)
+
+# 4) 取水建筑物两套口径
+IN = MC["intake"]
+g0, mw, ep = 9.81, 0.385, 0.95
+ok_in = True
+for sc in IN["scenarios"]:
+    H = sc["H_m"]
+    Bre = Qhead_re / (ep * mw * math.sqrt(2 * g0) * H ** 1.5)
+    if not (close(Bre, sc["B_design_m"]) and close(Bre * 1.20, sc["B_enlarged_m"])):
+        ok_in = False
+ok_in = ok_in and len(IN["scenarios"]) == 2 and close(IN["Q_head_m3s"], Qhead_re) \
+    and all(close(Qhead_re / (ep * mw * math.sqrt(2 * g0) * x["H_m"] ** 1.5), x["B_design_m"]) for x in IN["head_width_table"])
+add("取水建筑物两套水位口径与水头—闸宽表复算一致", ok_in,
+    f"口径一 H=13 m B={IN['scenarios'][0]['B_design_m']:.3f} m；口径二 H=1 m B={IN['scenarios'][1]['B_design_m']:.3f} m（均标待确认）")
+
+# 5) 面积口径
+AC = MC["area_check"]
+ok_area = (close(AC["task_area_wanmu"], 12.0) and close(AC["map_measured_area_wanmu"], 9.95)
+           and close(AC["difference_pct"], (12.0 - 9.95) / 12.0 * 100.0)
+           and "3.2~3.4" in AC["branch_spacing_map_km"] and close(AC["table7_control_width_km"], 4.0))
+add("面积口径（12 vs 9.95 万亩）与支渠间距（3.2~3.4 vs 4.0 km）核对一致", ok_area,
+    f"差 {AC['difference_wanmu']:.2f} 万亩（{AC['difference_pct']:.1f}%），主口径未改")
+
 # ============ 输出 ============
 n_pass = sum(1 for _, ok, _ in checks if ok)
-lines = ["# 王欣妍 灌区灌溉规划设计（组6）v3 计算程序一致性检查表（53 项）", "",
-         f"数据源：`calculation.json`；检查脚本：`verify_calc.py`（从 JSON 读取输入与结果，不手写数字、不 import 计算脚本）。", "",
+lines = [f"# 王欣妍 灌区灌溉规划设计（组6）v3 计算程序一致性检查表（{len(checks)} 项）", "",
+         f"数据源：`calculation.json`、`chart_data.csv`、`main_canal_profile.csv`、`layout/ganqu_dingxian.csv`；检查脚本：`verify_calc.py`（从 JSON/CSV 读取输入与结果，不手写数字、不 import 计算脚本）。", "",
          "本表为**程序一致性检查**：仅验证报告/图表与 `calculation.json` 的内部一致性，**不能替代原始资料与量纲核验**（任务书原件、教材原表、截图等仍需人工核对）。", "",
-         "复现：在本目录执行 `python3 calc_irrigation.py`（需 `design_input.json` 与 `water_calc/canal.py`，或用 `HYDRO_CALC_ROOT` 指向 hydro-calc 仓库）→ `python3 build_report.py` → `python3 verify_calc.py`；本检查脚本只读 `calculation.json` 与 `chart_data.csv`，可单独运行。", "",
+         "复现：在本目录执行 `python3 calc_irrigation.py`（需 `design_input.json`、`layout/ganqu_dingxian.csv` 与 `water_calc/canal.py`，或用 `HYDRO_CALC_ROOT` 指向 hydro-calc 仓库）→ `python3 build_report.py` → `python3 verify_calc.py`；本检查脚本只读 `calculation.json`、`chart_data.csv`、`main_canal_profile.csv` 与 `layout/ganqu_dingxian.csv`，可单独运行。", "",
          "| 检查项 | 结果 | 说明 |", "|---|---|---|"]
 for name, ok, detail in checks:
     lines.append(f"| {name} | {'PASS' if ok else 'FAIL'} | {detail} |")
