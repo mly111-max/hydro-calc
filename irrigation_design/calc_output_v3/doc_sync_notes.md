@@ -122,5 +122,5 @@
   - `irrigation_rate.quota_summary`：早稻 `before=141.6616, after=143.7960, after_display=143.80, sum_of_rounded=143.79`；棉花 `before=170.5432, after=173.9454, after_display=173.95, sum_of_rounded=173.94`；含每笔定额调整明细与 `delta_source`。
   - `cotton.effective_rainfall_summary`：`cotton_period_events=29`（零值 9、非零 20）、`P0=430.23 mm/286.96341 m³/亩`、`xun_rows=23`、`calendar_xun=20`、`stage_splits=3`、`by_xun`（23 行含每行次数/非零次数/P0）。
 - `calculation_report.md`：开头“8 章版复核口径核对”；§3.1 泡田 T 说明与表 2-3 行数；§4.2 有效降雨 23 行/29 次与逐行次数表；§7.1 修正前/后定额对照表；§11 汇总并列修正前/后。
-- `verify_calc.py`：新增 3 项 8 章版口径检查，现为 **70/70 PASS**（`self_check.md`；含 9B 干渠三节 8 项）。
-- **干渠三节表（表5-1/表6-1/表7-1）**：见 `tables_ch5_ch7.md`（可直接进文档）、`canal_sections.json`、`canal_profile_nodes.csv`、`earthwork_summary.csv` 与报告 §9B；数据源只用本目录 `calculation.json` 与 `main_canal_profile.csv`，未抄参考组数值；参考拆解文件 `ref_final_extract/` 本次未找到，列名按任务表号与既有体例拟定。
+- `verify_calc.py`：新增 3 项 8 章版口径检查与 9B 干渠三节 10 项检查，现为 **72/72 PASS**（`self_check.md`）。
+- **干渠三节表（表5-1/表6-1/表7-1，2026-12-21 返工）**：见 `tables_ch5_ch7.md`（含表6-1A 跌水逐级参数）、`canal_sections.json`、`canal_profile_nodes.csv`、`earthwork_summary.csv` 与报告 §9B；A0=43.0、山坡 4 级跌水 43.0→22.0、平原 22.0→20.9、i=1/12115；土方主值为地面线平均断面法（挖 21779.9 m³、填 10.4 m³），满挖断面法 164280.6 m³ 仅对照；山坡段土方待确认；未抄参考组数值；参考拆解文件 `ref_final_extract/` 未找到。
