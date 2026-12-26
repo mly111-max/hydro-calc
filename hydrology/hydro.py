@@ -10,12 +10,6 @@
 import math
 from statistics import NormalDist
 
-try:
-    from scipy.special import gammaincinv
-    _HAS_SCIPY = True
-except Exception:
-    _HAS_SCIPY = False
-
 _N = NormalDist()
 
 
@@ -50,10 +44,112 @@ def normal_quantile(p):
     return _N.inv_cdf(p)
 
 
+def _log1mexp(lp):
+    """ln(1 - e^lp)，要求 lp < 0。"""
+    return math.log(-math.expm1(lp)) if lp < 0.0 else -float("inf")
+
+
+def _log_gamma_pq(a, x):
+    """正则化不完全伽马函数的对数 ln P(a, x)、ln Q(a, x)（Q = 1 - P）。
+
+    全程在对数域计算，不会上溢/下溢。x < a + 1 用级数求 P，否则用连分式求 Q，
+    另一侧由 ln(1 - e^lp) 得到；双精度下相对误差约 1e-14（与 scipy.special.gammainc 一致）。
+    """
+    if x <= 0.0:
+        return -float("inf"), 0.0
+    lk = -x + a * math.log(x) - math.lgamma(a)
+    if x < a + 1.0:
+        ap, term, s = a, 1.0 / a, 1.0 / a
+        for _ in range(500000):
+            ap += 1.0
+            term *= x / ap
+            s += term
+            if abs(term) < abs(s) * 1e-16:
+                break
+        lp = math.log(s) + lk
+        return lp, _log1mexp(lp)
+    tiny = 1e-300
+    b = x + 1.0 - a
+    c = 1.0 / tiny
+    d = 1.0 / b
+    h = d
+    for i in range(1, 500000):
+        an = -i * (i - a)
+        b += 2.0
+        d = an * d + b
+        if abs(d) < tiny:
+            d = tiny
+        c = b + an / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 1e-16:
+            break
+    lq = math.log(h) + lk if h > 0.0 else -float("inf")
+    return _log1mexp(lq), lq
+
+
+def _gamma_quantile(a, prob):
+    """伽马分布（形状 a、尺度 1）的分位数：P(a, x) = prob。
+
+    Wilson-Hilferty 公式给初值，再在对数概率上做牛顿迭代，越界时退化为二分。
+    """
+    if not 0.0 < prob < 1.0:
+        raise ValueError("prob 必须在 (0, 1) 之间")
+    # 上尾解 Q = t、下尾解 P = t，t <= 0.5，避免 1 - eps 的精度损失
+    upper = prob > 0.5
+    t = 1.0 - prob if upper else prob
+    log_t = math.log(t)
+    # 初值：Wilson-Hilferty 公式（上尾取 1-t 的正态分位数，即向右偏）
+    z = _N.inv_cdf(t) * (-1.0 if upper else 1.0)
+    s = 1.0 - 1.0 / (9.0 * a) + z * math.sqrt(1.0 / (9.0 * a))
+    if s > 0.0:
+        x = a * s ** 3
+    elif upper:
+        x = a + 1.0
+    else:
+        # 下尾且 Wilson-Hilferty 失效（t 很小、a 很小）时用小 x 渐近式 P ≈ x^a/Γ(a+1)
+        x = (t * math.exp(math.lgamma(a + 1.0))) ** (1.0 / a)
+    lg = math.lgamma(a)
+    lo, hi = 0.0, float("inf")
+    for _ in range(500):
+        lp, lq = _log_gamma_pq(a, x)
+        val = (lq if upper else lp) - log_t
+        if val == 0.0:
+            break
+        if (val > 0.0) == upper:    # 上尾概率偏大 → x 偏小；下尾概率偏大 → x 偏大
+            lo = x
+        else:
+            hi = x
+        xn = float("nan")
+        if math.isfinite(val):
+            # d(ln 尾概率)/dx 在解附近约为 ∓ pdf/t
+            log_pdf = min((a - 1.0) * math.log(x) - x - lg, 700.0)
+            slope = (-1.0 if upper else 1.0) * math.exp(log_pdf) / t
+            if slope != 0.0:
+                xn = x - val / slope
+        if not lo < xn < hi:
+            if hi < float("inf") and lo > 0.0:
+                xn = math.sqrt(lo * hi)
+            elif hi < float("inf"):
+                xn = 0.5 * hi
+            else:
+                xn = 2.0 * x + a
+        if abs(xn - x) <= 1e-15 * x:
+            x = xn
+            break
+        x = xn
+    return x
+
+
 def phi_p(p, cs):
-    """P-III 型离均系数 Φp。
+    """P-III 型离均系数 Φp（纯标准库精确计算，与教材 Φ 值表同源）。
 
     注意：水文学中 p 为**超过频率**（设计频率），内部换算为累积概率 1-p。
+    Cs > 0 时 Φp = (Cs/2)·g − 2/Cs，g 为伽马分布 P(a, g) = 1-p 的分位数，a = 4/Cs²；
+    Cs < 0 时按对称性 Φp(p, Cs) = −Φp(1-p, −Cs)。
     """
     if not 0 < p < 1:
         raise ValueError("p 必须在 (0, 1) 之间")
@@ -61,11 +157,8 @@ def phi_p(p, cs):
         return normal_quantile(1 - p)
     if cs > 0:
         alpha = 4.0 / cs ** 2
-        if _HAS_SCIPY:
-            g = gammaincinv(alpha, 1 - p)
-            return (cs / 2) * g - 2 / cs
-        z = normal_quantile(1 - p)
-        return z + (z ** 2 - 1) * cs / 6 - (z ** 3 - 6 * z) * cs ** 2 / 36
+        g = _gamma_quantile(alpha, 1 - p)
+        return (cs / 2) * g - 2 / cs
     return -phi_p(1 - p, -cs)
 
 
