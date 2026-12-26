@@ -37,6 +37,10 @@ from canal import main_canal_segments
 segs = main_canal_segments(lengths=[3.0, 2.0, 1.0], branch_gross=[0.9, 1.31, 1.13], A=1.3, m=0.35)
 ```
 
+## 工程水文题型速查
+
+[`hydrology/工程水文题型速查.md`](hydrology/工程水文题型速查.md)：P-Ⅲ 标准化变量、经验频率、相关分析、同倍比法年内分配、单位线修正与修匀的公式、解题步骤与易错点，供做题与批改时对照。
+
 ## 模块内容
 
 ### 农田水利学 `water_calc/canal.py`
@@ -74,7 +78,7 @@ segs = main_canal_segments(lengths=[3.0, 2.0, 1.0], branch_gross=[0.9, 1.31, 1.1
 
 ## Excel 模板
 
-`templates/农田水利计算表.xlsx`：5 张表（参数、渠道输水损失、干渠分段推流、渠系水利用系数、梯形断面），黄色格填数、灰色格自动算，可直接用于课程作业与论文附录。数值已与 `water_calc` 中的例题结果核对一致。
+`templates/农田水利计算表.xlsx`：5 张表（参量、渠道输水损失、干渠分段推流、渠系水利用系数、梯形断面），黄色格填数、灰色格自动算，可直接用于课程作业与论文附录。数值已与 `water_calc` 中的例题结果核对一致。
 
 ## 单位约定
 
