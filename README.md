@@ -14,6 +14,8 @@ water_calc/       农田水利学：灌水率、渠道输水损失、渠系水�
 hydrology/        工程水文学：频率分析、设计洪水、推理公式、汇流演算
 soil_mechanics/   土力学：三相指标、渗透、固结沉降、强度与土压力、承载力、边坡稳定
 docs/             公式与易错点速查（农田水利学_公式与易错点.md）
+SKILL.md          AI 助手技能入口（教材口径、查表规则、输出格式、模块调用）
+selftest.py       自检：核对 Φ 值表与各模块关键结果
 ```
 
 每个目录下 `*.py` 是函数库，`demo.py` 是可直接运行的例题演示。
@@ -23,6 +25,7 @@ docs/             公式与易错点速查（农田水利学_公式与易错点.
 直接用脚本（无需安装）：
 
 ```bash
+python selftest.py                 # 全部通过会打印 ALL PASSED
 python water_calc/demo.py
 python hydrology/demo.py
 python soil_mechanics/demo.py
@@ -37,6 +40,24 @@ from canal import main_canal_segments
 
 segs = main_canal_segments(lengths=[3.0, 2.0, 1.0], branch_gross=[0.9, 1.31, 1.13], A=1.3, m=0.35)
 ```
+
+## 接入 AI 助手（Claude Code / Codex / Trae / ZCode / 豆包等）
+
+根目录的 `SKILL.md` 是给 AI 助手用的技能入口：教材口径、查表规则、输出格式和模块调用都写在那里。本仓库保持一份即可，各 AI 工具的技能目录里只放一个指向它的薄入口（`<仓库路径>` 换成本机克隆的绝对路径，`description` 原样照抄 `SKILL.md` 的那一段）：
+
+```markdown
+---
+name: civil-hydraulic-calc
+description: （照抄根目录 SKILL.md 的 description）
+---
+
+本技能的脚本、速查表与完整规则统一放在 <仓库路径>，本目录只做入口，不保存副本。
+触发后必须先完整读取并严格执行 <仓库路径>\SKILL.md（若存在 LOCAL.md 一并读取），再开始做题。
+```
+
+这样更新只需 `git pull` 一处，所有工具同时生效。本机专属信息（解释器路径、pandoc 路径、临时目录）写在 `LOCAL.md`，已加入 `.gitignore`。
+
+P-Ⅲ 离均系数 `phi_p` 为纯标准库精确计算（级数 + 连分式 + 牛顿迭代），与教材 Φ 值表两位小数内一致，不需要 scipy。
 
 ## 计算速查（做题对照）
 
